@@ -107,9 +107,10 @@ export default function AdminManagement() {
   const openEditModal = (record: any) => {
     setEditingAdmin(record);
     form.resetFields();
+    const isEncryptedPhone = typeof record.phone === 'string' && record.phone.startsWith('det:');
     form.setFieldsValue({
       name: record.name,
-      phone: record.phone,
+      phone: isEncryptedPhone ? '' : record.phone,
       status: record.status || 'active',
       password: '',
     });
@@ -185,9 +186,9 @@ export default function AdminManagement() {
       const values = await form.validateFields();
       setSaving(true);
 
-      const payload = {
+      const rawPhone = typeof values.phone === 'string' ? values.phone.trim() : '';
+      const payload: any = {
         name: values.name,
-        phone: values.phone,
         password: values.password || undefined,
         status: values.status,
         permissions: {
@@ -195,6 +196,9 @@ export default function AdminManagement() {
           userFields: fieldPermissions,
         }
       };
+      if (rawPhone && !rawPhone.startsWith('det:')) {
+        payload.phone = rawPhone;
+      }
 
       if (editingAdmin) {
         await api.put(`/admin/accounts/${editingAdmin._id}`, payload);
@@ -472,10 +476,13 @@ export default function AdminManagement() {
                   <Col span={12}>
                     <Form.Item
                       name="phone"
-                      label="Số điện thoại đăng nhập"
-                      rules={[{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
+                      label={editingAdmin?.phone?.startsWith('det:') ? 'Số điện thoại mới (đang mã hoá, nhập nếu muốn đổi)' : 'Số điện thoại đăng nhập'}
+                      rules={editingAdmin?.phone?.startsWith('det:') ? [] : [{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
                     >
-                      <Input placeholder="Ví dụ: 0912345678" autoComplete="off" />
+                      <Input
+                        placeholder={editingAdmin?.phone?.startsWith('det:') ? 'Nhập số điện thoại mới (bỏ trống nếu giữ nguyên)' : 'Ví dụ: 0912345678'}
+                        autoComplete="off"
+                      />
                     </Form.Item>
                   </Col>
                   <Col span={12}>
