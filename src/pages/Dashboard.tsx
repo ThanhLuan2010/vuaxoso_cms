@@ -82,14 +82,27 @@ export default function Dashboard() {
     return () => window.removeEventListener('requirePasswordChange', handleRequirePasswordChange);
   }, []);
 
-  const handleChangePasswordSubmit = async (values: { oldPassword: string; newPassword: string }) => {
+  const handleChangePasswordSubmit = async (values: { phone?: string; oldPassword: string; newPassword: string }) => {
     const wasForced = !!forcePwdChangeMsg;
+    const phoneToUse = values.phone?.trim() || user?.phone;
     try {
       setChangePwdLoading(true);
-      await api.post('/auth/change-password', {
-        oldPassword: values.oldPassword,
-        newPassword: values.newPassword,
-      });
+      if (phoneToUse) {
+        await api.post('/auth/change-expired-password', {
+          phone: phoneToUse,
+          oldPassword: values.oldPassword,
+          newPassword: values.newPassword,
+        });
+      } else {
+        await api.post('/auth/change-password', {
+          oldPassword: values.oldPassword,
+          newPassword: values.newPassword,
+        });
+      }
+
+      // Verify token is no longer blocked by 403 password expiry before closing/reloading
+      await api.get('/auth/profile');
+
       message.success('Đổi mật khẩu thành công!');
       setChangePwdOpen(false);
       setForcePwdChangeMsg('');
@@ -1003,6 +1016,15 @@ export default function Dashboard() {
           onFinish={handleChangePasswordSubmit}
           autoComplete="off"
         >
+          {!user?.phone && (
+            <Form.Item
+              name="phone"
+              label="Số điện thoại đăng nhập"
+              rules={[{ required: true, message: 'Vui lòng nhập số điện thoại đăng nhập' }]}
+            >
+              <Input placeholder="Nhập số điện thoại tài khoản hiện tại" autoComplete="username" />
+            </Form.Item>
+          )}
           <Form.Item
             name="oldPassword"
             label="Mật khẩu hiện tại"
