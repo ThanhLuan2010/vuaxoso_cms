@@ -5,6 +5,7 @@ import {
   EyeOutlined,
   FileTextOutlined,
   HistoryOutlined,
+  LockOutlined,
   LogoutOutlined,
   NotificationOutlined,
   SafetyCertificateOutlined,
@@ -16,7 +17,7 @@ import {
   CrownOutlined,
   ReloadOutlined
 } from '@ant-design/icons';
-import { Button, DatePicker, Image, Input, Layout, Menu, message, Modal, Popover, Select, Space, Table, Tag, theme, Typography, Radio } from 'antd';
+import { Alert, Button, DatePicker, Form, Image, Input, Layout, Menu, message, Modal, Popover, Select, Space, Table, Tag, theme, Typography, Radio } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -65,6 +66,44 @@ export default function Dashboard() {
     window.addEventListener('changeTab', handleTabChange);
     return () => window.removeEventListener('changeTab', handleTabChange);
   }, []);
+
+  const [changePwdOpen, setChangePwdOpen] = useState(false);
+  const [forcePwdChangeMsg, setForcePwdChangeMsg] = useState('');
+  const [changePwdLoading, setChangePwdLoading] = useState(false);
+  const [changePwdForm] = Form.useForm();
+
+  useEffect(() => {
+    const handleRequirePasswordChange = (e: any) => {
+      const msg = e?.detail || 'Mật khẩu của bạn đã quá hạn. Vui lòng đổi mật khẩu để tiếp tục.';
+      setForcePwdChangeMsg(msg);
+      setChangePwdOpen(true);
+    };
+    window.addEventListener('requirePasswordChange', handleRequirePasswordChange);
+    return () => window.removeEventListener('requirePasswordChange', handleRequirePasswordChange);
+  }, []);
+
+  const handleChangePasswordSubmit = async (values: { oldPassword: string; newPassword: string }) => {
+    const wasForced = !!forcePwdChangeMsg;
+    try {
+      setChangePwdLoading(true);
+      await api.post('/auth/change-password', {
+        oldPassword: values.oldPassword,
+        newPassword: values.newPassword,
+      });
+      message.success('Đổi mật khẩu thành công!');
+      setChangePwdOpen(false);
+      setForcePwdChangeMsg('');
+      changePwdForm.resetFields();
+      await fetchProfile();
+      if (wasForced) {
+        window.location.reload();
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Lỗi khi đổi mật khẩu');
+    } finally {
+      setChangePwdLoading(false);
+    }
+  };
 
   const [loading, setLoading] = useState(false);
 
@@ -536,6 +575,11 @@ export default function Dashboard() {
       type: 'divider',
     },
     {
+      key: 'changePassword',
+      icon: <LockOutlined />,
+      label: 'Đổi mật khẩu',
+    },
+    {
       key: 'logout',
       icon: <LogoutOutlined />,
       label: 'Đăng xuất',
@@ -545,7 +589,7 @@ export default function Dashboard() {
 
   const menuItems = allMenuItems.filter(item => {
     if (item.type === 'divider') return true;
-    if (item.key === 'logout') return true;
+    if (item.key === 'logout' || item.key === 'changePassword') return true;
     if (item.key === 'adminManagement') return isMasterAdmin();
     if (!item.key) return false;
     return hasPermission(String(item.key), 'view');
@@ -554,31 +598,51 @@ export default function Dashboard() {
   useEffect(() => {
     const allowedKeys: string[] = menuItems
       .map(item => item.key)
-      .filter((k): k is string => typeof k === 'string' && k !== 'logout');
+      .filter((k): k is string => typeof k === 'string' && k !== 'logout' && k !== 'changePassword');
     if (allowedKeys.length > 0 && !allowedKeys.includes(activeTab) && allowedKeys[0]) {
       setActiveTab(allowedKeys[0]);
     }
   }, [user, menuItems.length]);
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={250} theme="dark" breakpoint="lg" collapsedWidth="0">
-        <div style={{ height: 64, margin: 16, color: 'white', fontSize: 20, fontWeight: 'bold', textAlign: 'center' }}>
+    <Layout style={{ height: '100vh', overflow: 'hidden' }}>
+      <Sider
+        width={250}
+        theme="dark"
+        breakpoint="lg"
+        collapsedWidth="0"
+        style={{ height: '100vh' }}
+        styles={{
+          body: {
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
+            overflow: 'hidden',
+          },
+        }}
+      >
+        <div style={{ height: 64, margin: 16, flexShrink: 0, color: 'white', fontSize: 20, fontWeight: 'bold', textAlign: 'center' }}>
           VUA XỔ SỐ CMS
         </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[activeTab]}
-          items={menuItems as any}
-          onClick={(e) => {
-            if (e.key === 'logout') {
-              logout();
-            } else {
-              setActiveTab(e.key);
-            }
-          }}
-        />
+        <div className="cms-sider-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingBottom: 16 }}>
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[activeTab]}
+            items={menuItems as any}
+            onClick={(e) => {
+              if (e.key === 'logout') {
+                logout();
+              } else if (e.key === 'changePassword') {
+                setForcePwdChangeMsg('');
+                changePwdForm.resetFields();
+                setChangePwdOpen(true);
+              } else {
+                setActiveTab(e.key);
+              }
+            }}
+          />
+        </div>
       </Sider>
       <Layout style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <Content style={{ margin: 0, padding: 0, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
@@ -910,6 +974,86 @@ export default function Dashboard() {
           </div>
         </Content>
       </Layout>
+
+      <Modal
+        title={forcePwdChangeMsg ? 'Mật Khẩu Đã Hết Hạn - Bắt Buộc Đổi Mật Khẩu' : 'Đổi Mật Khẩu'}
+        open={changePwdOpen}
+        onCancel={() => {
+          if (!forcePwdChangeMsg) {
+            setChangePwdOpen(false);
+            changePwdForm.resetFields();
+          }
+        }}
+        closable={!forcePwdChangeMsg}
+        maskClosable={!forcePwdChangeMsg}
+        footer={null}
+        destroyOnClose
+      >
+        {forcePwdChangeMsg && (
+          <Alert
+            message={forcePwdChangeMsg}
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        <Form
+          form={changePwdForm}
+          layout="vertical"
+          onFinish={handleChangePasswordSubmit}
+          autoComplete="off"
+        >
+          <Form.Item
+            name="oldPassword"
+            label="Mật khẩu hiện tại"
+            rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại' }]}
+          >
+            <Input.Password placeholder="Nhập mật khẩu hiện tại" autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            name="newPassword"
+            label="Mật khẩu mới"
+            rules={[
+              { required: true, message: 'Vui lòng nhập mật khẩu mới' },
+              { min: 6, message: 'Mật khẩu phải có ít nhất 6 ký tự' },
+            ]}
+          >
+            <Input.Password placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirmPassword"
+            label="Xác nhận mật khẩu mới"
+            dependencies={['newPassword']}
+            rules={[
+              { required: true, message: 'Vui lòng xác nhận mật khẩu mới' },
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  if (!value || getFieldValue('newPassword') === value) {
+                    return Promise.resolve();
+                  }
+                  return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password placeholder="Nhập lại mật khẩu mới" autoComplete="new-password" />
+          </Form.Item>
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            {forcePwdChangeMsg ? (
+              <Button danger onClick={logout}>
+                Đăng xuất
+              </Button>
+            ) : (
+              <Button onClick={() => setChangePwdOpen(false)}>
+                Huỷ
+              </Button>
+            )}
+            <Button type="primary" htmlType="submit" loading={changePwdLoading}>
+              Xác nhận đổi mật khẩu
+            </Button>
+          </Space>
+        </Form>
+      </Modal>
     </Layout>
   );
 }

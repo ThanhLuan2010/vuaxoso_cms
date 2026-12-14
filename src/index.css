@@ -140,3 +140,20 @@ body,
 .cms-scroll-body::-webkit-scrollbar-track {
   background: transparent;
 }
+
+.cms-sider-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cms-sider-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.cms-sider-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.cms-sider-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

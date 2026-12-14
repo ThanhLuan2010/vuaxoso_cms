@@ -199,6 +199,9 @@ export default function AdminManagement() {
       if (editingAdmin) {
         await api.put(`/admin/accounts/${editingAdmin._id}`, payload);
         message.success('Cập nhật tài khoản admin thành công');
+        if (editingAdmin._id === useAuthStore.getState().user?._id) {
+          useAuthStore.getState().fetchProfile();
+        }
       } else {
         await api.post('/admin/accounts', payload);
         message.success('Tạo tài khoản admin mới thành công');
@@ -472,14 +475,14 @@ export default function AdminManagement() {
                       label="Số điện thoại đăng nhập"
                       rules={[{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
                     >
-                      <Input placeholder="Ví dụ: 0912345678" disabled={!!editingAdmin} autoComplete="off" />
+                      <Input placeholder="Ví dụ: 0912345678" autoComplete="off" />
                     </Form.Item>
                   </Col>
                   <Col span={12}>
                     <Form.Item
                       name="password"
                       label={editingAdmin ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu đăng nhập'}
-                      rules={editingAdmin ? [] : [{ required: true, message: 'Vui lòng nhập mật khẩu (tối thiểu 6 ký tự)', min: 6 }]}
+                      rules={editingAdmin ? [{ validator: (_, v) => !v || v.trim().length >= 6 ? Promise.resolve() : Promise.reject(new Error('Mật khẩu phải có ít nhất 6 ký tự')) }] : [{ required: true, message: 'Vui lòng nhập mật khẩu (tối thiểu 6 ký tự)', min: 6 }]}
                     >
                       <Input.Password placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" />
                     </Form.Item>

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useNavigate } from 'react-router-dom';
-import { Form, Input, Button, Card, Typography, Alert, Modal } from 'antd';
+import { Form, Input, Button, Card, Typography, Alert, Modal, message as antdMessage } from 'antd';
 import { UserOutlined, LockOutlined } from '@ant-design/icons';
+import api from '../services/api';
 
 const { Title } = Typography;
 
@@ -18,24 +19,15 @@ export default function Login() {
   const handleResetPassword = async (values: any) => {
     try {
       setResetLoading(true);
-      const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/auth/change-expired-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: expiredPhone,
-          oldPassword: values.oldPassword,
-          newPassword: values.newPassword
-        })
+      await api.post('/auth/change-expired-password', {
+        phone: expiredPhone,
+        oldPassword: values.oldPassword,
+        newPassword: values.newPassword,
       });
-      const data = await res.json();
-      if (res.ok) {
-        alert('Đổi mật khẩu thành công! Vui lòng đăng nhập lại với mật khẩu mới.');
-        setExpiredModalVisible(false);
-      } else {
-        alert(data.message || 'Lỗi đổi mật khẩu');
-      }
-    } catch (err) {
-      alert('Lỗi kết nối');
+      antdMessage.success('Đổi mật khẩu thành công! Vui lòng đăng nhập lại với mật khẩu mới.');
+      setExpiredModalVisible(false);
+    } catch (err: any) {
+      antdMessage.error(err.response?.data?.message || 'Lỗi đổi mật khẩu');
     } finally {
       setResetLoading(false);
     }

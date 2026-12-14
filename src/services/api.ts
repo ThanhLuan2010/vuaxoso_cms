@@ -26,9 +26,18 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem('adminToken');
-      window.location.href = '/login';
+    if (error.response) {
+      if (error.response.status === 401) {
+        localStorage.removeItem('adminToken');
+        localStorage.removeItem('adminUser');
+        window.location.href = '/login';
+      } else if (error.response.status === 403 && error.response.data?.requirePasswordChange) {
+        window.dispatchEvent(
+          new CustomEvent('requirePasswordChange', {
+            detail: error.response.data.message || 'Mật khẩu của bạn đã quá hạn. Vui lòng đổi mật khẩu để tiếp tục.',
+          })
+        );
+      }
     }
     return Promise.reject(error);
   }
