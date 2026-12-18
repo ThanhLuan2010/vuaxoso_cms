@@ -1,5 +1,5 @@
 import { CameraOutlined, CheckCircleOutlined, MoreOutlined, UploadOutlined, DownloadOutlined, WarningOutlined, EyeOutlined, ReloadOutlined, FilterOutlined, EditOutlined, DollarCircleOutlined } from '@ant-design/icons';
-import { Button, Card, Col, DatePicker, Divider, Input, message, Modal, Popover, Row, Space, Statistic, Table, Tag, Typography, Upload, Radio, Select, InputNumber, Checkbox, Alert } from 'antd';
+import { Button, Card, Col, DatePicker, Divider, Input, message, Modal, Popover, Row, Space, Statistic, Table, Tag, Typography, Upload, Radio, Select, InputNumber, Checkbox, Alert, AutoComplete } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
@@ -682,6 +682,10 @@ export default function OrderManagement() {
 
   const [minBet, setMinBet] = useState('');
   const [minWin, setMinWin] = useState('');
+  const [playTypeFilter, setPlayTypeFilter] = useState('');
+  const [orderIdFilter, setOrderIdFilter] = useState('');
+  const [numberFilter, setNumberFilter] = useState('');
+  const [drawCodeFilter, setDrawCodeFilter] = useState('');
 
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -742,7 +746,11 @@ export default function OrderManagement() {
     resFilter = resultFilter, 
     provFilter = provinceFilter,
     betMin = minBet,
-    winMin = minWin
+    winMin = minWin,
+    pTypeFilter = playTypeFilter,
+    ordIdFilter = orderIdFilter,
+    numFilter = numberFilter,
+    dCodeFilter = drawCodeFilter
   ) => {
     const trimmed = (searchVal || '').trim();
     if (!trimmed) {
@@ -761,6 +769,10 @@ export default function OrderManagement() {
       if (provFilter && provFilter !== 'all') params.province = provFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
+      if (pTypeFilter && pTypeFilter.trim()) params.playType = pTypeFilter.trim();
+      if (ordIdFilter && ordIdFilter.trim()) params.orderId = ordIdFilter.trim();
+      if (numFilter && numFilter.trim()) params.number = numFilter.trim();
+      if (dCodeFilter && dCodeFilter.trim()) params.drawCode = dCodeFilter.trim();
 
       const res = await api.get('/orders/admin/summary', { params });
       let data = res.data;
@@ -821,7 +833,11 @@ export default function OrderManagement() {
     resFilter: string = resultFilter,
     provFilter: string = provinceFilter,
     betMin: string = minBet,
-    winMin: string = minWin
+    winMin: string = minWin,
+    pTypeFilter: string = playTypeFilter,
+    ordIdFilter: string = orderIdFilter,
+    numFilter: string = numberFilter,
+    dCodeFilter: string = drawCodeFilter
   ) => {
     try {
       setLoading(true);
@@ -838,6 +854,10 @@ export default function OrderManagement() {
       if (provFilter && provFilter !== 'all') params.province = provFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
+      if (pTypeFilter && pTypeFilter.trim()) params.playType = pTypeFilter.trim();
+      if (ordIdFilter && ordIdFilter.trim()) params.orderId = ordIdFilter.trim();
+      if (numFilter && numFilter.trim()) params.number = numFilter.trim();
+      if (dCodeFilter && dCodeFilter.trim()) params.drawCode = dCodeFilter.trim();
 
       const res = await api.get('/orders/admin', { params });
       if (res.data && Array.isArray(res.data.orders)) {
@@ -859,7 +879,7 @@ export default function OrderManagement() {
 
   useEffect(() => {
     setCurrentPage(1);
-    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin);
+    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
     fetchSummary(dateRange);
   }, [dateRange]);
 
@@ -1073,11 +1093,21 @@ export default function OrderManagement() {
         startDate: dateRange[0].format('YYYY-MM-DD'),
         endDate: dateRange[1].format('YYYY-MM-DD'),
       };
+      if (searchText.trim()) params.search = searchText.trim();
+      if (resultFilter && resultFilter !== 'all') params.result = resultFilter;
+      if (provinceFilter && provinceFilter !== 'all') params.province = provinceFilter;
+      if (minBet) params.minBet = minBet;
+      if (minWin) params.minWin = minWin;
+      if (playTypeFilter.trim()) params.playType = playTypeFilter.trim();
+      if (orderIdFilter.trim()) params.orderId = orderIdFilter.trim();
+      if (numberFilter.trim()) params.number = numberFilter.trim();
+      if (drawCodeFilter.trim()) params.drawCode = drawCodeFilter.trim();
       const res = await api.get('/orders/admin', { params }); 
       const startDate = dateRange[0].startOf('day');
       const endDate = dateRange[1].endOf('day');
+      const rawExportOrders = Array.isArray(res.data) ? res.data : (res.data?.orders || []);
       
-      const allOrders = (res.data || []).filter((o: Order) => {
+      const allOrders = rawExportOrders.filter((o: Order) => {
         const orderDate = dayjs(o.createdAt);
         return (orderDate.isSame(startDate) || orderDate.isAfter(startDate)) &&
                (orderDate.isSame(endDate) || orderDate.isBefore(endDate));
@@ -1167,7 +1197,34 @@ export default function OrderManagement() {
     }));
   }, [provincesList, orders]);
 
+  const playTypeOptions = useMemo(() => {
+    const defaultTypes = [
+      'Lô 2 số', 'Lô 2 số đầu', 'Lô 2 số 1k', 'Lô 2 số đầu 1k',
+      'Lô Giải 3', 'Lô Giải 4', 'Lô Giải 5', 'Lô Giải 6',
+      'Lô 3 số', 'Lô 4 số',
+      'Đề ĐB', 'Đề Đầu ĐB', 'Đề giải 1', 'Đề đầu giải 1',
+      'Đề giải 7', 'Đề giải 8', 'Đề đầu', 'Đề đuôi', 'Đề đầu đuôi',
+      'Xiên ĐB', 'Xiên giải 1', 'Xiên 2', 'Xiên 3', 'Xiên 4',
+      '3 Càng ĐB', '3 Càng đầu ĐB', '3 Càng giải 1', '3 Càng đầu giải 1',
+      '3 Càng giải 6', '3 Càng giải 7', '3 Càng đầu đuôi',
+      'Xiên 3 càng ĐB', 'Xiên 3 càng giải 1',
+      '4 Càng ĐB', '4 Càng đầu ĐB', '4 Càng giải 1', '4 Càng đầu giải 1',
+      'Xiên 4 càng ĐB', 'Xiên 4 càng giải 1',
+      'Lô Trượt Xiên 4', 'Lô Trượt Xiên 6', 'Lô Trượt Xiên 8', 'Lô Trượt Xiên 10',
+    ];
+    const set = new Set<string>(defaultTypes);
+    orders.forEach(o => {
+      if (o.playType) set.add(o.playType);
+    });
+    return Array.from(set).map(t => ({ label: t, value: t }));
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
+    const pTypeSearch = playTypeFilter.trim().toLowerCase();
+    const ordIdSearch = orderIdFilter.trim().replace(/^#/, '').toLowerCase();
+    const numSearchTokens = numberFilter.trim().split(/[,;\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    const drawSearch = drawCodeFilter.trim().replace(/^#/, '').toLowerCase();
+
     return orders.filter(o => {
       if (minBet && o.totalCost < Number(minBet)) return false;
       if (minWin && (o.prizeAmount || 0) < Number(minWin)) return false;
@@ -1179,47 +1236,130 @@ export default function OrderManagement() {
         const prov = getOrderProvinceName(o);
         if (prov !== provinceFilter) return false;
       }
+      if (pTypeSearch) {
+        const pt = (o.playType || '').toLowerCase();
+        const hasItemPt = Array.isArray(o.items) && o.items.some((it: any) => (it?.playType || '').toLowerCase().includes(pTypeSearch));
+        if (!pt.includes(pTypeSearch) && !hasItemPt) return false;
+      }
+      if (ordIdSearch && !(o.orderId || '').toLowerCase().includes(ordIdSearch)) {
+        return false;
+      }
+      if (numSearchTokens.length > 0) {
+        const allOrderNums: string[] = [];
+        if (Array.isArray(o.items)) {
+          o.items.forEach((it: any) => {
+            if (Array.isArray(it.numbers)) {
+              it.numbers.forEach((n: any) => {
+                String(n).split(/[&,;\s]+/).forEach(p => {
+                  const clean = p.trim().toLowerCase();
+                  if (clean) allOrderNums.push(clean);
+                });
+              });
+            }
+          });
+        }
+        if (Array.isArray(o.numbers)) {
+          o.numbers.forEach((n: any) => {
+            String(n).split(/[&,;\s]+/).forEach(p => {
+              const clean = p.trim().toLowerCase();
+              if (clean) allOrderNums.push(clean);
+            });
+          });
+        }
+        if (!numSearchTokens.some(tok => allOrderNums.includes(tok))) return false;
+      }
+      if (drawSearch) {
+        const { displayCode, displayDate } = getOrderDrawInfo(o, drawMap);
+        const hay = `${o.drawCode || ''} ${o.drawId || ''} ${o.drawDate || ''} ${displayCode || ''} ${displayDate || ''}`.toLowerCase();
+        if (!hay.includes(drawSearch)) return false;
+      }
       return true;
     });
-  }, [orders, minBet, minWin, resultFilter, provinceFilter]);
+  }, [orders, minBet, minWin, resultFilter, provinceFilter, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, drawMap]);
+
+  const applyOrderFilters = (overrides: {
+    search?: string;
+    result?: string;
+    province?: string;
+    minBet?: string;
+    minWin?: string;
+    playType?: string;
+    orderId?: string;
+    number?: string;
+    drawCode?: string;
+    range?: [dayjs.Dayjs, dayjs.Dayjs] | null;
+  } = {}) => {
+    const nextSearch = overrides.search !== undefined ? overrides.search : searchText;
+    const nextResult = overrides.result !== undefined ? overrides.result : resultFilter;
+    const nextProvince = overrides.province !== undefined ? overrides.province : provinceFilter;
+    const nextMinBet = overrides.minBet !== undefined ? overrides.minBet : minBet;
+    const nextMinWin = overrides.minWin !== undefined ? overrides.minWin : minWin;
+    const nextPlayType = overrides.playType !== undefined ? overrides.playType : playTypeFilter;
+    const nextOrderId = overrides.orderId !== undefined ? overrides.orderId : orderIdFilter;
+    const nextNumber = overrides.number !== undefined ? overrides.number : numberFilter;
+    const nextDrawCode = overrides.drawCode !== undefined ? overrides.drawCode : drawCodeFilter;
+    const nextRange = overrides.range !== undefined ? overrides.range : dateRange;
+
+    setCurrentPage(1);
+    fetchOrders(
+      1,
+      pageSize,
+      nextSearch,
+      nextRange,
+      nextResult,
+      nextProvince,
+      nextMinBet,
+      nextMinWin,
+      nextPlayType,
+      nextOrderId,
+      nextNumber,
+      nextDrawCode
+    );
+    if (nextSearch.trim()) {
+      fetchUserSummary(
+        nextSearch,
+        nextRange,
+        nextResult,
+        nextProvince,
+        nextMinBet,
+        nextMinWin,
+        nextPlayType,
+        nextOrderId,
+        nextNumber,
+        nextDrawCode
+      );
+    }
+  };
 
   const handleResultFilterChange = (val: string) => {
     setResultFilter(val);
-    setCurrentPage(1);
-    fetchOrders(1, pageSize, searchText, dateRange, val, provinceFilter, minBet, minWin);
-    if (searchText.trim()) {
-      fetchUserSummary(searchText, dateRange, val, provinceFilter, minBet, minWin);
-    }
+    applyOrderFilters({ result: val });
   };
 
   const handleProvinceFilterChange = (val: string) => {
     const nextVal = val || 'all';
     setProvinceFilter(nextVal);
-    setCurrentPage(1);
-    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, nextVal, minBet, minWin);
-    if (searchText.trim()) {
-      fetchUserSummary(searchText, dateRange, resultFilter, nextVal, minBet, minWin);
-    }
+    applyOrderFilters({ province: nextVal });
   };
 
   const handleSearch = (value: string) => {
     setSearchText(value);
     setCurrentPage(1);
-    fetchOrders(1, pageSize, value, dateRange, resultFilter, provinceFilter, minBet, minWin);
-    fetchUserSummary(value, dateRange, resultFilter, provinceFilter, minBet, minWin);
+    fetchOrders(1, pageSize, value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+    fetchUserSummary(value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
   };
 
   const handleMinFilterApply = () => {
-    setCurrentPage(1);
-    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin);
-    if (searchText.trim()) {
-      fetchUserSummary(searchText, dateRange, resultFilter, provinceFilter, minBet, minWin);
-    }
+    applyOrderFilters();
   };
 
   const handleResetFilters = () => {
     setMinBet('');
     setMinWin('');
+    setPlayTypeFilter('');
+    setOrderIdFilter('');
+    setNumberFilter('');
+    setDrawCodeFilter('');
     setResultFilter('all');
     setProvinceFilter('all');
     setSearchText('');
@@ -1227,7 +1367,7 @@ export default function OrderManagement() {
     setUserSummaryData(null);
     setDateRange(null);
     setCurrentPage(1);
-    fetchOrders(1, pageSize, '', null, 'all', 'all', '', '');
+    fetchOrders(1, pageSize, '', null, 'all', 'all', '', '', '', '', '', '');
     fetchSummary(null);
   };
 
@@ -1836,7 +1976,7 @@ export default function OrderManagement() {
             />
           </Space>
 
-          {(resultFilter !== 'all' || provinceFilter !== 'all' || minBet || minWin || searchText || dateRange) && (
+          {(resultFilter !== 'all' || provinceFilter !== 'all' || minBet || minWin || searchText || dateRange || playTypeFilter || orderIdFilter || numberFilter || drawCodeFilter) && (
             <Button
               icon={<ReloadOutlined />}
               onClick={handleResetFilters}
@@ -1845,6 +1985,95 @@ export default function OrderManagement() {
               Xoá bộ lọc
             </Button>
           )}
+        </div>
+
+        {/* Hàng 1b: Tìm kiếm chi tiết (Loại cược, Mã vé cược, Dãy số, Kỳ quay) */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          <Space size="small">
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Loại cược:</span>
+            <AutoComplete
+              style={{ width: 175 }}
+              value={playTypeFilter}
+              options={playTypeOptions}
+              filterOption={(inputValue, option) =>
+                (option?.value ?? '').toString().toLowerCase().includes(inputValue.toLowerCase())
+              }
+              onChange={(val) => {
+                setPlayTypeFilter(val);
+                if (!val) applyOrderFilters({ playType: '' });
+              }}
+              onSelect={(val) => {
+                setPlayTypeFilter(val);
+                applyOrderFilters({ playType: val });
+              }}
+              onBlur={() => applyOrderFilters()}
+              allowClear
+            >
+              <Input
+                placeholder="VD: Đề giải 8, Lô 4 số..."
+                onPressEnter={() => applyOrderFilters()}
+              />
+            </AutoComplete>
+          </Space>
+
+          <Space size="small">
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Mã vé cược:</span>
+            <Input
+              placeholder="VD: a_0005249..."
+              style={{ width: 150 }}
+              value={orderIdFilter}
+              onChange={e => {
+                const v = e.target.value;
+                setOrderIdFilter(v);
+                if (!v) applyOrderFilters({ orderId: '' });
+              }}
+              onPressEnter={() => applyOrderFilters()}
+              onBlur={() => applyOrderFilters()}
+              allowClear
+            />
+          </Space>
+
+          <Space size="small">
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Dãy số:</span>
+            <Input
+              placeholder="VD: 0005, 07..."
+              style={{ width: 145 }}
+              value={numberFilter}
+              onChange={e => {
+                const v = e.target.value;
+                setNumberFilter(v);
+                if (!v) applyOrderFilters({ number: '' });
+              }}
+              onPressEnter={() => applyOrderFilters()}
+              onBlur={() => applyOrderFilters()}
+              allowClear
+            />
+          </Space>
+
+          <Space size="small">
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Kỳ quay:</span>
+            <Input
+              placeholder="VD: #1663..."
+              style={{ width: 130 }}
+              value={drawCodeFilter}
+              onChange={e => {
+                const v = e.target.value;
+                setDrawCodeFilter(v);
+                if (!v) applyOrderFilters({ drawCode: '' });
+              }}
+              onPressEnter={() => applyOrderFilters()}
+              onBlur={() => applyOrderFilters()}
+              allowClear
+            />
+          </Space>
+
+          <Button
+            type="primary"
+            icon={<FilterOutlined />}
+            onClick={() => applyOrderFilters()}
+          >
+            Lọc chi tiết
+          </Button>
         </div>
 
         {/* Hàng 2: Thời gian & Tiện ích xuất dữ liệu, Check đối nghịch */}
@@ -1857,8 +2086,11 @@ export default function OrderManagement() {
               onChange={(dates) => {
                 setDateRange(dates as any);
                 setCurrentPage(1);
-                fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin);
+                fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
                 fetchSummary(dates as any);
+                if (searchText.trim()) {
+                  fetchUserSummary(searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+                }
               }}
               format="DD/MM/YYYY"
               placeholder={['Từ ngày', 'Đến ngày']}
@@ -1938,7 +2170,7 @@ export default function OrderManagement() {
                   setSearchedKeyword('');
                   setUserSummaryData(null);
                   setCurrentPage(1);
-                  fetchOrders(1, pageSize, '', dateRange, resultFilter, provinceFilter, minBet, minWin);
+                  fetchOrders(1, pageSize, '', dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
                 }}
               >
                 Xóa tìm kiếm (Xem tất cả)
@@ -2009,7 +2241,7 @@ export default function OrderManagement() {
             setCurrentPage(page);
             setPageSize(size);
             if (isServerPaginated) {
-              fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin);
+              fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
             }
           },
           showTotal: (totalCount, range) => (
