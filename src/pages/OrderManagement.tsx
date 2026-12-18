@@ -60,7 +60,9 @@ const calculateCostPerNum = (record: any): number | undefined => {
       const pType = (record.playType || '').toLowerCase();
       const gType = (record.gameType || '').toLowerCase();
 
-      if (pType.includes('lô 2 số') || pType.includes('lo 2 so')) {
+      if (pType.includes('1k')) {
+        baseCost = Math.round(record.totalCost / count);
+      } else if (pType.includes('lô 2 số') || pType.includes('lo 2 so')) {
         const mult = gType === 'mb' ? 27 : 18;
         baseCost = Math.round(record.totalCost / count / mult);
       } else if (pType.includes('lô giải 6') || pType.includes('lo giai 6')) {
@@ -235,37 +237,267 @@ const getOrderWinningNumbers = (order: any, drawMap?: Record<string, any>): stri
   return [];
 };
 
-const isNumberMatchCMS = (n: string, gameType?: string, wNumbers?: string[]): boolean => {
+const extractLodePrizePoolsCMS = (wNumbers: string[], gameType?: string) => {
+  const w = wNumbers.map(x => String(x || '').trim());
+  const gType = (gameType || '').toLowerCase();
+  const isMB = w.length >= 27 || gType === 'mb' || gType === 'xsmb' || gType.includes('mb');
+
+  let g3Pool: string[] = [];
+  let g4Pool: string[] = [];
+  let g5Pool: string[] = [];
+  let g6Pool: string[] = [];
+  let g7Pool: string[] = [];
+  let g8Pool: string[] = [];
+
+  if (isMB) {
+    if (w.length >= 27) {
+      g3Pool = [w[4], w[5], w[6], w[7], w[8], w[9]];
+      g4Pool = [w[10], w[11], w[12], w[13]];
+      g5Pool = [w[14], w[15], w[16], w[17], w[18], w[19]];
+      g6Pool = [w[20], w[21], w[22]];
+      g7Pool = [w[23], w[24], w[25], w[26]];
+    } else if (w.length >= 9) {
+      g3Pool = [w[3]];
+      g4Pool = [w[4]];
+      g5Pool = [w[5]];
+      g6Pool = [w[6]];
+      g7Pool = [w[7]];
+    }
+  } else {
+    if (w.length >= 18) {
+      g3Pool = [w[3], w[4]];
+      g4Pool = [w[5], w[6], w[7], w[8], w[9], w[10], w[11]];
+      g5Pool = [w[12]];
+      g6Pool = [w[13], w[14], w[15]];
+      g7Pool = [w[16]];
+      g8Pool = [w[17]];
+    } else if (w.length >= 9) {
+      g3Pool = [w[3]];
+      g4Pool = [w[4]];
+      g5Pool = [w[5]];
+      g6Pool = [w[6]];
+      g7Pool = [w[7]];
+      g8Pool = [w[8]];
+    }
+  }
+
+  return { w, isMB, g3Pool, g4Pool, g5Pool, g6Pool, g7Pool, g8Pool };
+};
+
+const isPermutationCMS = (a: string, b: string): boolean => {
+  if (!a || !b || a.length !== b.length) return false;
+  return a.split('').sort().join('') === b.split('').sort().join('');
+};
+
+const isNumberMatchCMS = (n: string, gameType?: string, wNumbers?: string[], playType?: string): boolean => {
   if (!wNumbers || wNumbers.length === 0) return false;
   const cleanN = String(n || '').trim();
   if (!cleanN) return false;
 
-  // Nếu là bộ số xiên kết hợp bằng '&'
+  const gType = (gameType || '').toLowerCase();
+  const pType = (playType || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+
+  // Nếu là bộ số xiên / trượt kết hợp bằng '&'
   if (cleanN.includes('&')) {
     const parts = cleanN.split('&').map(s => s.trim()).filter(Boolean);
     if (parts.length > 0) {
-      return parts.every(p => isNumberMatchCMS(p, gameType, wNumbers));
+      const allLast2Set = new Set(wNumbers.map(w => String(w || '').trim().padStart(2, '0').slice(-2)));
+      if (pType.includes('trượt') || pType.includes('truot')) {
+        return parts.every(p => !allLast2Set.has(p.padStart(2, '0')));
+      }
+      return parts.every(p => allLast2Set.has(p.padStart(2, '0')));
     }
   }
 
-  // 1. Khớp hoàn toàn
+  // 1. Nhóm Lô Đề / Xổ Số 3 Miền / Kiến Thiết / Lô tô điện toán
+  const isLodeOrTailGame =
+    ['loto_cap', 'loto_235', 'bao_loto_2', 'truot_loto', 'xoso_3mien', 'lode', 'mb', 'mt', 'mn', 'lode_3mien', 'xsmb', 'xsmt', 'xsmn'].includes(gType) ||
+    gType.startsWith('kienthiet');
+
+  if (isLodeOrTailGame) {
+    const { w, isMB, g3Pool, g4Pool, g5Pool, g6Pool, g7Pool, g8Pool } = extractLodePrizePoolsCMS(wNumbers, gameType);
+    const special = w[0] || '';
+    const g1 = w[1] || '';
+    const allLast2Set = new Set(w.map(x => x.padStart(2, '0').slice(-2)));
+    const allFirst2Set = new Set(w.map(x => x.padStart(2, '0').slice(0, 2)));
+    const pad2 = cleanN.padStart(2, '0');
+    const pad3 = cleanN.padStart(3, '0');
+    const pad4 = cleanN.padStart(4, '0');
+
+    // Lô trượt / Trượt lô tô
+    if (gType === 'truot_loto' || pType.includes('trượt') || pType.includes('truot')) {
+      return !allLast2Set.has(pad2);
+    }
+
+    // Lô 2 số đầu / Lô 2 số đầu 1k (Dò 2 số đầu tiên của mỗi giải)
+    if (
+      pType.includes('lô 2 số đầu') || pType.includes('lo 2 so dau') ||
+      pType.includes('lô 2 đầu số') || pType.includes('lo 2 dau so') ||
+      pType.includes('lô đầu số') || pType.includes('lo dau so')
+    ) {
+      return allFirst2Set.has(pad2);
+    }
+
+    // Xiên ĐB / Xiên G1 / Xiên 3 / Xiên 4
+    if (pType.includes('xiên 3 càng giải 1') || pType.includes('xien 3 cang giai 1') || pType.includes('xiên 3 g1') || pType.includes('xien 3 g1') || pType.includes('xiên 3 giải 1') || pType.includes('xien 3 giai 1')) {
+      return g1.padStart(3, '0').slice(-3).includes(cleanN);
+    }
+    if (pType.includes('xiên 3 càng đb') || pType.includes('xien 3 cang db') || pType.includes('xiên 3 đb') || pType.includes('xien 3 db')) {
+      return special.padStart(3, '0').slice(-3).includes(cleanN);
+    }
+    if (pType.includes('xiên 4 càng giải 1') || pType.includes('xien 4 cang giai 1') || pType.includes('xiên 4 g1') || pType.includes('xien 4 g1') || pType.includes('xiên 4 giải 1') || pType.includes('xien 4 giai 1')) {
+      return g1.padStart(4, '0').slice(-4).includes(cleanN);
+    }
+    if (pType.includes('xiên 4 càng đb') || pType.includes('xien 4 cang db') || pType.includes('xiên 4 đb') || pType.includes('xien 4 db')) {
+      return special.padStart(4, '0').slice(-4).includes(cleanN);
+    }
+    if (pType.includes('xiên g1') || pType.includes('xien g1') || pType.includes('xiên giải 1') || pType.includes('xien giai 1') || pType.includes('xiên giải nhất')) {
+      return g1.padStart(2, '0').slice(-2).includes(cleanN);
+    }
+    if (pType.includes('xiên đb') || pType.includes('xien db')) {
+      return special.padStart(2, '0').slice(-2).includes(cleanN);
+    }
+
+    // Đảo 2 số / 3 càng đảo / 4 càng đảo
+    if (pType.includes('4c đảo đầu g1') || pType.includes('4c dao dau g1') || pType.includes('4 càng đảo đầu g1') || pType.includes('4 càng đảo đầu giải 1')) {
+      return isPermutationCMS(pad4.slice(-4), g1.padStart(4, '0').slice(0, 4));
+    }
+    if (pType.includes('4c đảo đầu đb') || pType.includes('4c dao dau db') || pType.includes('4 càng đảo đầu đb')) {
+      return isPermutationCMS(pad4.slice(-4), special.padStart(4, '0').slice(0, 4));
+    }
+    if (pType.includes('4c đảo g1') || pType.includes('4c dao g1') || pType.includes('4 càng đảo g1') || pType.includes('4 càng đảo giải 1')) {
+      return isPermutationCMS(pad4.slice(-4), g1.padStart(4, '0').slice(-4));
+    }
+    if (pType.includes('4c đảo đb') || pType.includes('4c dao db') || pType.includes('4 càng đảo đb')) {
+      return isPermutationCMS(pad4.slice(-4), special.padStart(4, '0').slice(-4));
+    }
+    if (pType.includes('3c đảo đầu g1') || pType.includes('3c dao dau g1') || pType.includes('3 càng đảo đầu g1') || pType.includes('3 càng đảo đầu giải 1')) {
+      return isPermutationCMS(pad3.slice(-3), g1.padStart(3, '0').slice(0, 3));
+    }
+    if (pType.includes('3c đảo đầu đb') || pType.includes('3c dao dau db') || pType.includes('3 càng đảo đầu đb')) {
+      return isPermutationCMS(pad3.slice(-3), special.padStart(3, '0').slice(0, 3));
+    }
+    if (pType.includes('3c đảo g1') || pType.includes('3c dao g1') || pType.includes('3 càng đảo g1') || pType.includes('3 càng đảo giải 1')) {
+      return isPermutationCMS(pad3.slice(-3), g1.padStart(3, '0').slice(-3));
+    }
+    if (pType.includes('3c đảo đb') || pType.includes('3c dao db') || pType.includes('3 càng đảo đb')) {
+      return isPermutationCMS(pad3.slice(-3), special.padStart(3, '0').slice(-3));
+    }
+    if (pType.includes('đảo đầu g1') || pType.includes('dao dau g1') || pType.includes('đảo đầu giải 1')) {
+      return isPermutationCMS(pad2.slice(-2), g1.padStart(2, '0').slice(0, 2));
+    }
+    if (pType.includes('đảo đầu đb') || pType.includes('dao dau db')) {
+      return isPermutationCMS(pad2.slice(-2), special.padStart(2, '0').slice(0, 2));
+    }
+    if (pType.includes('đảo g1') || pType.includes('dao g1') || pType.includes('đảo giải 1')) {
+      return isPermutationCMS(pad2.slice(-2), g1.padStart(2, '0').slice(-2));
+    }
+    if (pType.includes('đảo đb') || pType.includes('dao db')) {
+      return isPermutationCMS(pad2.slice(-2), special.padStart(2, '0').slice(-2));
+    }
+
+    // Đề đầu / đuôi / GĐB / G1 / G7 / G8
+    const specialPad2 = special.padStart(2, '0');
+    const g1Pad2 = g1.padStart(2, '0');
+    if (pType.includes('đề đầu đb') || pType.includes('de dau db') || pType.includes('đề đầu đặc biệt') || pType.includes('de dau dac biet')) {
+      return pad2 === specialPad2.slice(0, 2);
+    }
+    if (pType.includes('đề đb') || pType.includes('de db') || pType.includes('đề đặc biệt') || pType.includes('de dac biet')) {
+      return pad2 === specialPad2.slice(-2);
+    }
+    if (pType.includes('đề đầu g1') || pType.includes('de dau g1') || pType.includes('đề đầu giải 1') || pType.includes('de dau giai 1') || pType.includes('đề đầu giải nhất')) {
+      return pad2 === g1Pad2.slice(0, 2);
+    }
+    if (pType.includes('đề g1') || pType.includes('de g1') || pType.includes('đề giải 1') || pType.includes('de giai 1') || pType.includes('đề giải nhất')) {
+      return pad2 === g1Pad2.slice(-2);
+    }
+    if (pType.includes('đề giải 7') || pType.includes('de giai 7') || pType.includes('đề g7') || pType.includes('de g7')) {
+      return g7Pool.some(x => x.padStart(2, '0').slice(-2) === pad2);
+    }
+    if (pType.includes('đề giải 8') || pType.includes('de giai 8') || pType.includes('đề g8') || pType.includes('de g8')) {
+      const g8 = g8Pool[0] || w[w.length - 1] || '';
+      return g8.padStart(2, '0').slice(-2) === pad2;
+    }
+    if (pType.includes('đề đầu đuôi') || pType.includes('de dau duoi')) {
+      const g8 = g8Pool[0] || w[w.length - 1] || '';
+      return pad2 === specialPad2.slice(-2) || (isMB ? g7Pool.some(x => x.padStart(2, '0').slice(-2) === pad2) : g8.padStart(2, '0').slice(-2) === pad2);
+    }
+    if (pType === 'đề đầu' || pType === 'de dau') {
+      return cleanN === specialPad2.slice(-2, -1);
+    }
+    if (pType === 'đề đuôi' || pType === 'de duoi') {
+      return cleanN === specialPad2.slice(-1);
+    }
+
+    // 3 Càng
+    if (pType.includes('3 càng đầu đb') || pType.includes('3 cang dau db')) {
+      return pad3 === special.padStart(3, '0').slice(0, 3);
+    }
+    if (pType.includes('3 càng đầu g1') || pType.includes('3 cang dau g1') || pType.includes('3 càng đầu giải 1') || pType.includes('3 cang dau giai 1') || pType.includes('3 càng đầu giải nhất')) {
+      return pad3 === g1.padStart(3, '0').slice(0, 3);
+    }
+    if (pType.includes('3 càng giải 6') || pType.includes('3 cang giai 6') || pType.includes('3 càng g6') || pType.includes('3 cang g6')) {
+      return g6Pool.some(x => x.padStart(3, '0').slice(-3) === pad3);
+    }
+    if (pType.includes('3 càng giải 7') || pType.includes('3 cang giai 7') || pType.includes('3 càng g7') || pType.includes('3 cang g7')) {
+      return g7Pool.some(x => x.padStart(3, '0').slice(-3) === pad3);
+    }
+    if (pType.includes('3 càng đầu đuôi') || pType.includes('3 cang dau duoi')) {
+      const other3 = isMB ? g6Pool.map(x => x.padStart(3, '0').slice(-3)) : [(g7Pool[0] || '').padStart(3, '0').slice(-3)];
+      return pad3 === special.padStart(3, '0').slice(-3) || other3.includes(pad3);
+    }
+    if (pType.includes('3 càng g1') || pType.includes('3 cang g1') || pType.includes('3 càng giải 1') || pType.includes('3 cang giai 1') || pType.includes('3 càng giải nhất')) {
+      return pad3 === g1.padStart(3, '0').slice(-3);
+    }
+    if (pType.includes('3 càng đb') || pType.includes('3 cang db') || pType === '3 càng' || pType === '3 cang') {
+      return pad3 === special.padStart(3, '0').slice(-3);
+    }
+
+    // 4 Càng
+    if (pType.includes('4 càng đầu đb') || pType.includes('4 cang dau db')) {
+      return pad4 === special.padStart(4, '0').slice(0, 4);
+    }
+    if (pType.includes('4 càng đầu g1') || pType.includes('4 cang dau g1') || pType.includes('4 càng đầu giải 1') || pType.includes('4 cang dau giai 1') || pType.includes('4 càng đầu giải nhất')) {
+      return pad4 === g1.padStart(4, '0').slice(0, 4);
+    }
+    if (pType.includes('4 càng g1') || pType.includes('4 cang g1') || pType.includes('4 càng giải 1') || pType.includes('4 cang giai 1') || pType.includes('4 càng giải nhất')) {
+      return pad4 === g1.padStart(4, '0').slice(-4);
+    }
+    if (pType.includes('4 càng đb') || pType.includes('4 cang db') || pType === '4 càng' || pType === '4 cang') {
+      return pad4 === special.padStart(4, '0').slice(-4);
+    }
+
+    // Lô Giải 3, 4, 5, 6
+    if (pType.includes('lô giải 3') || pType.includes('lo giai 3')) {
+      return g3Pool.some(x => x.padStart(2, '0').slice(-2) === pad2);
+    }
+    if (pType.includes('lô giải 4') || pType.includes('lo giai 4')) {
+      return g4Pool.some(x => x.padStart(2, '0').slice(-2) === pad2);
+    }
+    if (pType.includes('lô giải 5') || pType.includes('lo giai 5')) {
+      return g5Pool.some(x => x.padStart(2, '0').slice(-2) === pad2);
+    }
+    if (pType.includes('lô giải 6') || pType.includes('lo giai 6')) {
+      return g6Pool.some(x => x.padStart(2, '0').slice(-2) === pad2);
+    }
+
+    // Lô 3 số / Lô 4 số / Lô 2 số (mặc định 2 số cuối)
+    if (pType.includes('lô 3 số') || pType.includes('lo 3 so') || cleanN.length === 3) {
+      return w.some(x => x.length >= 3 && x.slice(-3) === pad3);
+    }
+    if (pType.includes('lô 4 số') || pType.includes('lo 4 so') || cleanN.length === 4) {
+      return w.some(x => x.length >= 4 && x.slice(-4) === pad4);
+    }
+    if (cleanN.length <= 2) {
+      return allLast2Set.has(pad2);
+    }
+    return w.some(x => x.endsWith(cleanN));
+  }
+
+  // 2. Khớp hoàn toàn (Keno, Vietlott, Max 3D/4D, v.v.)
   if (wNumbers.includes(cleanN)) return true;
   const pad2 = cleanN.padStart(2, '0');
   if (wNumbers.some(w => String(w).trim().padStart(2, '0') === pad2)) return true;
-
-  // 2. Game có đuôi số xổ số
-  const gType = (gameType || '').toLowerCase();
-  const isTailGame =
-    ['loto_cap', 'loto_235', 'bao_loto_2', 'truot_loto', 'xoso_3mien', 'lode', 'mb', 'mt', 'mn', 'lode_3mien'].includes(gType) ||
-    gType.startsWith('kienthiet');
-
-  if (isTailGame) {
-    if (cleanN.length <= 2) {
-      const target2 = cleanN.padStart(2, '0');
-      return wNumbers.some(w => String(w).trim().endsWith(target2));
-    }
-    return wNumbers.some(w => String(w).trim().endsWith(cleanN));
-  }
 
   // 3. Bingo 18
   if (gType === 'bingo18' || gType === 'bingo_18') {
@@ -339,24 +571,36 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
   }
 
   // --- LÔ ĐỀ / XỔ SỐ 3 MIỀN ---
-  if (['xoso_3mien', 'lode', 'mb', 'mt', 'mn'].includes(gType) || gType.startsWith('kienthiet')) {
+  if (['xoso_3mien', 'lode', 'mb', 'mt', 'mn', 'lode_3mien', 'xsmb', 'xsmt', 'xsmn'].includes(gType) || gType.startsWith('kienthiet')) {
+    const effectivePlayType = item?.playType || order.playType || '';
+    const cleanPType = effectivePlayType.replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
     const w2Set = new Set(wNumbers.map(n => String(n).trim().padStart(2, '0').slice(-2)));
-    const w3Set = new Set(wNumbers.map(n => String(n).trim().padStart(3, '0').slice(-3)));
-    const w4Set = new Set(wNumbers.map(n => String(n).trim().padStart(4, '0').slice(-4)));
 
-    if (pType.includes('xiên') || pType.includes('xien')) {
+    if (cleanPType.includes('trượt') || cleanPType.includes('truot')) {
+      let reqCount = 4;
+      if (cleanPType.includes('10')) reqCount = 10;
+      else if (cleanPType.includes('8')) reqCount = 8;
+      else if (cleanPType.includes('6')) reqCount = 6;
+      return flatNums.length >= reqCount && flatNums.every(n => !w2Set.has(n.padStart(2, '0')));
+    }
+
+    if (
+      (cleanPType.includes('xiên') || cleanPType.includes('xien')) &&
+      !cleanPType.includes('đb') && !cleanPType.includes('db') &&
+      !cleanPType.includes('giải 1') && !cleanPType.includes('g1') &&
+      !cleanPType.includes('3 càng') && !cleanPType.includes('4 càng')
+    ) {
       let reqCount = 2;
-      if (pType.includes('3')) reqCount = 3;
-      if (pType.includes('4')) reqCount = 4;
+      if (cleanPType.includes('3')) reqCount = 3;
+      if (cleanPType.includes('4')) reqCount = 4;
+      const hasAmp = rawNums.some(s => String(s || '').includes('&'));
+      if (hasAmp) {
+        return rawNums.some(s => isNumberMatchCMS(String(s), order.gameType, wNumbers, effectivePlayType));
+      }
       return flatNums.filter(n => w2Set.has(n.padStart(2, '0'))).length >= reqCount;
     }
-    if (pType.includes('3 càng') || pType.includes('3 cang')) {
-      return flatNums.some(n => w3Set.has(n));
-    }
-    if (pType.includes('4 càng') || pType.includes('4 cang')) {
-      return flatNums.some(n => w4Set.has(n));
-    }
-    return flatNums.some(n => w2Set.has(n.padStart(2, '0')));
+
+    return flatNums.some(n => isNumberMatchCMS(n, order.gameType, wNumbers, effectivePlayType));
   }
 
   // --- KENO ---
@@ -1116,8 +1360,8 @@ export default function OrderManagement() {
         const wNumbers = getOrderWinningNumbers(record, drawMap);
         const hasWinningNumbers = wNumbers && wNumbers.length > 0;
 
-        const renderTag = (n: string, i: number) => {
-          const isWinNum = hasWinningNumbers && isNumberMatchCMS(n, record.gameType, wNumbers);
+        const renderTag = (n: string, i: number, itemPlayType?: string) => {
+          const isWinNum = hasWinningNumbers && isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType || record.playType);
           return (
             <Tag
               key={i}
@@ -1138,11 +1382,12 @@ export default function OrderManagement() {
         const renderNumbers = (nums: string[], item?: any) => {
           if (!nums || nums.length === 0) return null;
           const isItemWon = item ? checkItemIsWinningCMS(item, record, wNumbers) : (record.isWinner === true);
+          const itemPlayType = item?.playType || record.playType;
 
           if (nums.length <= 3) {
             return (
               <>
-                {nums.map((n, i) => renderTag(n, i))}
+                {nums.map((n, i) => renderTag(n, i, itemPlayType))}
                 {isItemWon && (
                   <Tag
                     color="error"
@@ -1165,11 +1410,11 @@ export default function OrderManagement() {
 
           const displayNums = nums.slice(0, 3);
           const hiddenCount = nums.length - 3;
-          const hitCount = hasWinningNumbers ? nums.filter(n => isNumberMatchCMS(n, record.gameType, wNumbers)).length : 0;
+          const hitCount = hasWinningNumbers ? nums.filter(n => isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType)).length : 0;
 
           return (
             <>
-              {displayNums.map((n: string, i: number) => renderTag(n, i))}
+              {displayNums.map((n: string, i: number) => renderTag(n, i, itemPlayType))}
               {isItemWon && (
                 <Tag
                   color="error"
@@ -1189,7 +1434,7 @@ export default function OrderManagement() {
               <Popover
                 content={
                   <div style={{ maxWidth: 330, maxHeight: 360, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: 4, padding: '4px 0' }}>
-                    {nums.map((n: string, i: number) => renderTag(n, i))}
+                    {nums.map((n: string, i: number) => renderTag(n, i, itemPlayType))}
                   </div>
                 }
                 title={
@@ -1972,7 +2217,7 @@ export default function OrderManagement() {
 
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                             {itemNumbers.map((n: string, i: number) => {
-                              const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers);
+                              const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, item?.playType || selectedTicketOrder.playType);
                               return (
                                 <Tag
                                   key={i}
@@ -2008,7 +2253,7 @@ export default function OrderManagement() {
                   ) : (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {(Array.isArray(selectedTicketOrder.numbers) ? selectedTicketOrder.numbers.flatMap((n: any) => String(n).trim().split(/\s+/)).filter(Boolean) : []).map((n: string, i: number) => {
-                        const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers);
+                        const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, selectedTicketOrder.playType);
                         return (
                           <Tag
                             key={i}
