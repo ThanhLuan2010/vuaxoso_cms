@@ -1,7 +1,7 @@
 import { CameraOutlined, CheckCircleOutlined, MoreOutlined, UploadOutlined, DownloadOutlined, WarningOutlined, EyeOutlined, ReloadOutlined, FilterOutlined, EditOutlined, DollarCircleOutlined } from '@ant-design/icons';
 import { Button, Card, Col, DatePicker, Divider, Input, message, Modal, Popover, Row, Space, Statistic, Table, Tag, Typography, Upload, Radio, Select, InputNumber, Checkbox, Alert, AutoComplete } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import api from '../services/api';
 import useAuthStore from '../store/useAuthStore';
@@ -97,6 +97,8 @@ const getOrderProvinceName = (record: Order): string => {
     loto_235: 'LÔ TÔ 2,3,5',
     loto_cap: 'LÔ TÔ CẶP',
     dientoan_636: 'ĐIỆN TOÁN 6X36',
+    bao_636: 'BAO 6X36',
+    dientoan_123: 'ĐIỆN TOÁN 1*2*3',
     truot_loto: 'TRƯỢT LÔ TÔ',
     than_tai_4: 'THẦN TÀI 4',
     power_655: 'POWER 6/55',
@@ -237,6 +239,40 @@ const getOrderWinningNumbers = (order: any, drawMap?: Record<string, any>): stri
   return [];
 };
 
+const getOrderWinningSpecialNumber = (order: any, wNumbers: string[], drawMap?: Record<string, any>): string | null => {
+  if (!order) return null;
+  if (order.draw && Array.isArray(order.draw.specialNumbers) && order.draw.specialNumbers.length > 0) {
+    return String(order.draw.specialNumbers[0]).trim().padStart(2, '0');
+  }
+  if (drawMap) {
+    const keysToCheck = [
+      order.drawId,
+      order.drawCode,
+      typeof order.drawId === 'string' ? order.drawId.replace(/^#/, '') : null,
+      typeof order.drawCode === 'string' ? order.drawCode.replace(/^#/, '') : null,
+    ].filter(Boolean);
+    for (const k of keysToCheck) {
+      const dSp = drawMap[k]?.specialNumbers;
+      if (Array.isArray(dSp) && dSp.length > 0) {
+        return String(dSp[0]).trim().padStart(2, '0');
+      }
+    }
+  }
+  const gType = (order.gameType || '').toLowerCase();
+  if ((gType === 'lotto_535' || gType === 'lotto_570') && wNumbers.length >= 6) {
+    return String(wNumbers[5]).trim().padStart(2, '0');
+  }
+  if ((gType.includes('power') || gType.includes('655')) && wNumbers.length >= 7) {
+    return String(wNumbers[6]).trim().padStart(2, '0');
+  }
+  return null;
+};
+
+const isSpecialNumberMatchCMS = (sNum: string, winningSpecial: string | null): boolean => {
+  if (!sNum || !winningSpecial) return false;
+  return String(sNum).trim().padStart(2, '0') === winningSpecial;
+};
+
 const extractLodePrizePoolsCMS = (wNumbers: string[], gameType?: string) => {
   const w = wNumbers.map(x => String(x || '').trim());
   const gType = (gameType || '').toLowerCase();
@@ -289,13 +325,201 @@ const isPermutationCMS = (a: string, b: string): boolean => {
   return a.split('').sort().join('') === b.split('').sort().join('');
 };
 
-const isNumberMatchCMS = (n: string, gameType?: string, wNumbers?: string[], playType?: string): boolean => {
+const isDt123CMS = (gameType?: string, playType?: string): boolean => {
+  const g = (gameType || '').toLowerCase();
+  const p = (playType || '').toLowerCase();
+  return (
+    g === 'dientoan_123' ||
+    g === 'dt123' ||
+    g === 'dientoan123' ||
+    p.includes('1-2-3') ||
+    p.includes('1*2*3') ||
+    p.includes('123')
+  );
+};
+
+const isThanTai4CMS = (gameType?: string, playType?: string): boolean => {
+  if (isDt123CMS(gameType, playType)) return false;
+  const g = (gameType || '').toLowerCase();
+  const p = (playType || '').toLowerCase();
+  return g === 'than_tai_4' || g === 'than_tai' || p.includes('thần tài') || p.includes('than tai');
+};
+
+const parseDt123GroupsCMS = (arr: any[]): [string, string, string] | null => {
+  const clean = (arr || []).map(x => String(x ?? '').trim()).filter(x => x !== '');
+  if (clean.length === 0) return null;
+  if (clean.length === 3 && clean[0].length <= 1 && clean[1].length <= 2 && clean[2].length <= 3) {
+    return [clean[0].slice(-1), clean[1].padStart(2, '0'), clean[2].padStart(3, '0')];
+  }
+  const joined = clean.join('').replace(/\D/g, '');
+  if (joined.length === 6) {
+    return [joined[0], joined.slice(1, 3), joined.slice(3, 6)];
+  }
+  if (clean.length >= 3) {
+    return [clean[0].slice(-1), clean[1].padStart(2, '0').slice(-2), clean[2].padStart(3, '0').slice(-3)];
+  }
+  return null;
+};
+
+const getDt123HitFlagsCMS = (nums: any[], wNumbers: string[]): boolean[] | null => {
+  const winGroups = parseDt123GroupsCMS(wNumbers);
+  const ticketGroups = parseDt123GroupsCMS(nums);
+  if (!winGroups || !ticketGroups) return null;
+
+  const [tB1, tB2, tB3] = ticketGroups;
+  const [wB1, wB2, wB3] = winGroups;
+
+  // Bộ 1 (1 số đầu): đúng chính xác 1 chữ số (x2)
+  const hit1 = tB1 === wB1;
+
+  // Bộ 2 (2 số giữa): đúng 2 số đúng thứ tự (x40) | đúng 1 số bên phải (x1)
+  let hit2: [boolean, boolean] = [false, false];
+  if (tB2 === wB2) hit2 = [true, true];
+  else if (tB2[1] === wB2[1]) hit2 = [false, true];
+
+  // Bộ 3 (3 số cuối): đúng 3 số đúng thứ tự (x400) | không đúng thứ tự (x100) | đúng 2 số cuối (x10) | đúng 1 số bên phải (x1)
+  let hit3: [boolean, boolean, boolean] = [false, false, false];
+  if (tB3 === wB3) hit3 = [true, true, true];
+  else if (isPermutationCMS(tB3, wB3)) hit3 = [true, true, true];
+  else if (tB3.slice(1) === wB3.slice(1)) hit3 = [false, true, true];
+  else if (tB3[2] === wB3[2]) hit3 = [false, false, true];
+
+  const cleanNums = (nums || []).map(x => String(x ?? '').trim()).filter(x => x !== '');
+  if (cleanNums.length === 6) {
+    return [hit1, hit2[0], hit2[1], hit3[0], hit3[1], hit3[2]];
+  }
+  if (cleanNums.length === 3) {
+    return [hit1, hit2[0] || hit2[1], hit3[0] || hit3[1] || hit3[2]];
+  }
+  if (cleanNums.length === 1) {
+    return [hit1 || hit2[0] || hit2[1] || hit3[0] || hit3[1] || hit3[2]];
+  }
+  return null;
+};
+
+const getThanTai4HitFlagsCMS = (nums: any[], wNumbers: string[]): boolean[] | null => {
+  const cleanWin = (wNumbers || []).map(x => String(x ?? '').trim()).filter(x => x !== '');
+  const cleanNums = (nums || []).map(x => String(x ?? '').trim()).filter(x => x !== '');
+  const joinedWin = cleanWin.join('').replace(/\D/g, '');
+  const winStr = joinedWin.length === 4
+    ? joinedWin
+    : (cleanWin.length === 1 && joinedWin.length > 0 && joinedWin.length < 4 ? joinedWin.padStart(4, '0') : joinedWin);
+  const ticketStr = cleanNums.join('').replace(/\D/g, '');
+  if (winStr.length !== 4 || ticketStr.length !== 4) return null;
+
+  const [A, B, C, D] = ticketStr;
+  const [W, X, Y, Z] = winStr;
+  const first3Ticket = ticketStr.slice(0, 3);
+  const first3Win = winStr.slice(0, 3);
+  const last3Ticket = ticketStr.slice(1, 4);
+  const last3Win = winStr.slice(1, 4);
+
+  let flags: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+  if (ticketStr === winStr || isPermutationCMS(ticketStr, winStr)) {
+    flags = [true, true, true, true];
+  } else if (last3Ticket === last3Win) {
+    flags = [false, true, true, true];
+  } else if (first3Ticket === first3Win) {
+    flags = [true, true, true, false];
+  } else if (isPermutationCMS(last3Ticket, last3Win)) {
+    flags = [false, true, true, true];
+  } else if (isPermutationCMS(first3Ticket, first3Win)) {
+    flags = [true, true, true, false];
+  } else if (C === Y && D === Z) {
+    flags = [false, false, true, true];
+  } else if (A === W && B === X) {
+    flags = [true, true, false, false];
+  } else if (D === Z) {
+    flags = [false, false, false, true];
+  } else if (A === W) {
+    flags = [true, false, false, false];
+  }
+
+  if (cleanNums.length === 4) {
+    return flags;
+  }
+  if (cleanNums.length === 1) {
+    return [flags.some(Boolean)];
+  }
+  return null;
+};
+
+const isDientoan636CMS = (gameType?: string, playType?: string): boolean => {
+  const g = (gameType || '').toLowerCase();
+  const p = (playType || '').toLowerCase();
+  return g === 'dientoan_636' || g === 'bao_636' || g.includes('636') || p.includes('6x36') || p.includes('6/36');
+};
+
+const getDientoan636MatchInfoCMS = (nums: any[], wNumbers: string[], playType?: string) => {
+  const main6Set = new Set((wNumbers || []).slice(0, 6).map(x => String(x ?? '').trim().padStart(2, '0')));
+  const rawNums = (nums || [])
+    .flatMap(x => String(x ?? '').trim().split(/[\s,;-]+/))
+    .filter(Boolean)
+    .map(x => x.padStart(2, '0'));
+  const cleanNums = Array.from(new Set(rawNums));
+  const matchCount = cleanNums.filter(x => main6Set.has(x)).length;
+  const p = (playType || '').toLowerCase();
+  const isBao4 = rawNums.length === 4 && cleanNums.length === 4 && !p.includes('cơ bản');
+  const isBao5 = rawNums.length === 5 && cleanNums.length === 5 && !p.includes('cơ bản');
+  // Cơ cấu 6x36:
+  // - Cơ bản (6 số) & Bao 7..12: cần trùng >= 2 số (0 hoặc 1 số = THUA)
+  // - Bao 5 (5 số + 1 số còn lại): cần >= 1 số đã chọn trùng (1+1 = 2 số)
+  // - Bao 4 (4 số + 2 số còn lại): C(32,2) luôn chứa các cặp trúng >= 2 số
+  const isWin = isBao4 ? true : isBao5 ? matchCount >= 1 : matchCount >= 2;
+  return { main6Set, cleanNums, matchCount, isWin };
+};
+
+const isNumberMatchCMS = (
+  n: string,
+  gameType?: string,
+  wNumbers?: string[],
+  playType?: string,
+  allNums?: any[],
+  digitIndex?: number
+): boolean => {
   if (!wNumbers || wNumbers.length === 0) return false;
   const cleanN = String(n || '').trim();
   if (!cleanN) return false;
 
   const gType = (gameType || '').toLowerCase();
   const pType = (playType || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+
+  // 0. Lotto 5/35 & Lotto 5/70 (chỉ so 5 số chính, số thứ 6 là số ĐB)
+  if (gType === 'lotto_535' || gType === 'lotto_570') {
+    const main5 = wNumbers.slice(0, 5).map(w => String(w || '').trim().padStart(2, '0'));
+    return main5.includes(cleanN.padStart(2, '0'));
+  }
+
+  // 0. Điện toán 6x36 (0 hoặc 1 số đối với Cơ bản / Bao >= 7 là KHÔNG trúng)
+  if (isDientoan636CMS(gameType, playType)) {
+    const { main6Set, isWin } = getDientoan636MatchInfoCMS(Array.isArray(allNums) ? allNums : [], wNumbers, playType);
+    if (Array.isArray(allNums) && allNums.length > 0 && !isWin) {
+      return false;
+    }
+    return main6Set.has(cleanN.padStart(2, '0'));
+  }
+
+  // 0. Điện toán 1-2-3 (so khớp theo vị trí 3 bộ số: 1 - 2 - 3)
+  if (isDt123CMS(gameType, playType)) {
+    if (Array.isArray(allNums) && typeof digitIndex === 'number') {
+      const flags = getDt123HitFlagsCMS(allNums, wNumbers);
+      if (flags && digitIndex >= 0 && digitIndex < flags.length) {
+        return flags[digitIndex];
+      }
+    }
+    return false;
+  }
+
+  // 0.5. Thần tài 4 (so khớp theo vị trí 4 chữ số)
+  if (isThanTai4CMS(gameType, playType)) {
+    if (Array.isArray(allNums) && typeof digitIndex === 'number') {
+      const flags = getThanTai4HitFlagsCMS(allNums, wNumbers);
+      if (flags && digitIndex >= 0 && digitIndex < flags.length) {
+        return flags[digitIndex];
+      }
+    }
+    return false;
+  }
 
   // Nếu là bộ số xiên / trượt kết hợp bằng '&'
   if (cleanN.includes('&')) {
@@ -494,6 +718,12 @@ const isNumberMatchCMS = (n: string, gameType?: string, wNumbers?: string[], pla
     return w.some(x => x.endsWith(cleanN));
   }
 
+  // 1.5. Điện toán 6x36 / Bao 6x36 (so khớp với 6 số chính của kỳ quay)
+  if (gType.includes('636')) {
+    const main6 = new Set(wNumbers.slice(0, 6).map(w => String(w).trim().padStart(2, '0')));
+    return main6.has(cleanN.padStart(2, '0'));
+  }
+
   // 2. Khớp hoàn toàn (Keno, Vietlott, Max 3D/4D, v.v.)
   if (wNumbers.includes(cleanN)) return true;
   const pad2 = cleanN.padStart(2, '0');
@@ -534,6 +764,38 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
 
   if (flatNums.length === 0) return false;
   if (!wNumbers || wNumbers.length === 0) return false;
+
+  // --- LOTTO 5/35 & 5/70 ---
+  if (gType === 'lotto_535' || gType === 'lotto_570') {
+    const main5Set = new Set(wNumbers.slice(0, 5).map(n => String(n).trim().padStart(2, '0')));
+    const matchCount = flatNums.filter(n => main5Set.has(n.padStart(2, '0'))).length;
+    const winSp = getOrderWinningSpecialNumber(order, wNumbers);
+    const itemSp: string[] = Array.isArray(item?.specialNumbers)
+      ? item.specialNumbers.map((s: any) => String(s).trim()).filter(Boolean)
+      : [];
+    const hasSp = itemSp.some(s => isSpecialNumberMatchCMS(s, winSp));
+    if (gType === 'lotto_570') {
+      return matchCount >= 1 || hasSp;
+    }
+    return matchCount >= 3 || hasSp;
+  }
+
+  // --- ĐIỆN TOÁN 6X36 ---
+  if (isDientoan636CMS(order.gameType, item?.playType || order.playType)) {
+    return getDientoan636MatchInfoCMS(rawNums, wNumbers, item?.playType || order.playType).isWin;
+  }
+
+  // --- ĐIỆN TOÁN 1-2-3 ---
+  if (isDt123CMS(order.gameType, item?.playType || order.playType)) {
+    const flags = getDt123HitFlagsCMS(rawNums, wNumbers);
+    return Boolean(flags && flags.some(Boolean));
+  }
+
+  // --- THẦN TÀI 4 ---
+  if (isThanTai4CMS(order.gameType, item?.playType || order.playType)) {
+    const flags = getThanTai4HitFlagsCMS(rawNums, wNumbers);
+    return Boolean(flags && flags.some(Boolean));
+  }
 
   // --- LOTO CẶP ---
   if (gType === 'loto_cap') {
@@ -623,6 +885,15 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
     const main6 = new Set(wNumbers.slice(0, 6).map(n => String(n).trim().padStart(2, '0')));
     const matchCount = flatNums.filter(n => main6.has(n.padStart(2, '0'))).length;
     return matchCount >= 3;
+  }
+
+  // --- ĐIỆN TOÁN 6X36 / BAO 6X36 ---
+  if (gType.includes('636')) {
+    const main6 = new Set(wNumbers.slice(0, 6).map(n => String(n).trim().padStart(2, '0')));
+    const matchCount = flatNums.filter(n => main6.has(n.padStart(2, '0'))).length;
+    if (flatNums.length === 4) return main6.size >= 2;
+    if (flatNums.length === 5) return matchCount >= 1;
+    return matchCount >= 2;
   }
 
   // --- MAX 3D / 4D ---
@@ -725,6 +996,8 @@ export default function OrderManagement() {
   } | null>(null);
   const [searchedKeyword, setSearchedKeyword] = useState<string>('');
   const [loadingUserSummary, setLoadingUserSummary] = useState<boolean>(false);
+  const fetchOrdersSeqRef = useRef(0);
+  const fetchUserSummarySeqRef = useRef(0);
 
   const fetchSummary = async (range = dateRange) => {
     try {
@@ -752,6 +1025,7 @@ export default function OrderManagement() {
     numFilter = numberFilter,
     dCodeFilter = drawCodeFilter
   ) => {
+    const reqSeq = ++fetchUserSummarySeqRef.current;
     const trimmed = (searchVal || '').trim();
     if (!trimmed) {
       setUserSummaryData(null);
@@ -769,12 +1043,13 @@ export default function OrderManagement() {
       if (provFilter && provFilter !== 'all') params.province = provFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
-      if (pTypeFilter && pTypeFilter.trim()) params.playType = pTypeFilter.trim();
-      if (ordIdFilter && ordIdFilter.trim()) params.orderId = ordIdFilter.trim();
-      if (numFilter && numFilter.trim()) params.number = numFilter.trim();
-      if (dCodeFilter && dCodeFilter.trim()) params.drawCode = dCodeFilter.trim();
+      if (pTypeFilter && String(pTypeFilter).trim()) params.playType = String(pTypeFilter).trim();
+      if (ordIdFilter && String(ordIdFilter).trim()) params.orderId = String(ordIdFilter).trim();
+      if (numFilter && String(numFilter).trim()) params.number = String(numFilter).trim();
+      if (dCodeFilter && String(dCodeFilter).trim()) params.drawCode = String(dCodeFilter).trim();
 
       const res = await api.get('/orders/admin/summary', { params });
+      if (reqSeq !== fetchUserSummarySeqRef.current) return;
       let data = res.data;
 
       // Safety check: if remote backend returned global data ignoring search
@@ -839,6 +1114,7 @@ export default function OrderManagement() {
     numFilter: string = numberFilter,
     dCodeFilter: string = drawCodeFilter
   ) => {
+    const reqSeq = ++fetchOrdersSeqRef.current;
     try {
       setLoading(true);
       const params: any = {
@@ -849,17 +1125,18 @@ export default function OrderManagement() {
         params.startDate = range[0].format('YYYY-MM-DD');
         params.endDate = range[1].format('YYYY-MM-DD');
       }
-      if (searchValue) params.search = searchValue;
+      if (searchValue && String(searchValue).trim()) params.search = String(searchValue).trim();
       if (resFilter && resFilter !== 'all') params.result = resFilter;
       if (provFilter && provFilter !== 'all') params.province = provFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
-      if (pTypeFilter && pTypeFilter.trim()) params.playType = pTypeFilter.trim();
-      if (ordIdFilter && ordIdFilter.trim()) params.orderId = ordIdFilter.trim();
-      if (numFilter && numFilter.trim()) params.number = numFilter.trim();
-      if (dCodeFilter && dCodeFilter.trim()) params.drawCode = dCodeFilter.trim();
+      if (pTypeFilter && String(pTypeFilter).trim()) params.playType = String(pTypeFilter).trim();
+      if (ordIdFilter && String(ordIdFilter).trim()) params.orderId = String(ordIdFilter).trim();
+      if (numFilter && String(numFilter).trim()) params.number = String(numFilter).trim();
+      if (dCodeFilter && String(dCodeFilter).trim()) params.drawCode = String(dCodeFilter).trim();
 
       const res = await api.get('/orders/admin', { params });
+      if (reqSeq !== fetchOrdersSeqRef.current) return;
       if (res.data && Array.isArray(res.data.orders)) {
         setOrders(res.data.orders);
         setTotalOrders(res.data.total ?? res.data.orders.length);
@@ -870,10 +1147,13 @@ export default function OrderManagement() {
         setIsServerPaginated(false);
       }
     } catch (error) {
+      if (reqSeq !== fetchOrdersSeqRef.current) return;
       console.error('Error fetching orders:', error);
       message.error('Lỗi khi tải danh sách vé');
     } finally {
-      setLoading(false);
+      if (reqSeq === fetchOrdersSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -1093,15 +1373,15 @@ export default function OrderManagement() {
         startDate: dateRange[0].format('YYYY-MM-DD'),
         endDate: dateRange[1].format('YYYY-MM-DD'),
       };
-      if (searchText.trim()) params.search = searchText.trim();
+      if ((searchText || '').trim()) params.search = searchText.trim();
       if (resultFilter && resultFilter !== 'all') params.result = resultFilter;
       if (provinceFilter && provinceFilter !== 'all') params.province = provinceFilter;
       if (minBet) params.minBet = minBet;
       if (minWin) params.minWin = minWin;
-      if (playTypeFilter.trim()) params.playType = playTypeFilter.trim();
-      if (orderIdFilter.trim()) params.orderId = orderIdFilter.trim();
-      if (numberFilter.trim()) params.number = numberFilter.trim();
-      if (drawCodeFilter.trim()) params.drawCode = drawCodeFilter.trim();
+      if ((playTypeFilter || '').trim()) params.playType = playTypeFilter.trim();
+      if ((orderIdFilter || '').trim()) params.orderId = orderIdFilter.trim();
+      if ((numberFilter || '').trim()) params.number = numberFilter.trim();
+      if ((drawCodeFilter || '').trim()) params.drawCode = drawCodeFilter.trim();
       const res = await api.get('/orders/admin', { params }); 
       const startDate = dateRange[0].startOf('day');
       const endDate = dateRange[1].endOf('day');
@@ -1220,10 +1500,10 @@ export default function OrderManagement() {
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
-    const pTypeSearch = playTypeFilter.trim().toLowerCase();
-    const ordIdSearch = orderIdFilter.trim().replace(/^#/, '').toLowerCase();
-    const numSearchTokens = numberFilter.trim().split(/[,;\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
-    const drawSearch = drawCodeFilter.trim().replace(/^#/, '').toLowerCase();
+    const pTypeSearch = (playTypeFilter || '').trim().toLowerCase();
+    const ordIdSearch = (orderIdFilter || '').trim().replace(/^#/, '').toLowerCase();
+    const numSearchTokens = (numberFilter || '').trim().split(/[,;\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    const drawSearch = (drawCodeFilter || '').trim().replace(/^#/, '').toLowerCase();
 
     return orders.filter(o => {
       if (minBet && o.totalCost < Number(minBet)) return false;
@@ -1498,10 +1778,32 @@ export default function OrderManagement() {
       key: 'numbers',
       render: (_: any, record: any) => {
         const wNumbers = getOrderWinningNumbers(record, drawMap);
+        const winningSpecial = getOrderWinningSpecialNumber(record, wNumbers, drawMap);
         const hasWinningNumbers = wNumbers && wNumbers.length > 0;
 
-        const renderTag = (n: string, i: number, itemPlayType?: string) => {
-          const isWinNum = hasWinningNumbers && isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType || record.playType);
+        const renderSpecialTag = (sNum: string, sIdx: number) => {
+          const isSpWin = hasWinningNumbers && isSpecialNumberMatchCMS(sNum, winningSpecial);
+          return (
+            <Tag
+              key={`sp-${sIdx}`}
+              style={{
+                marginInlineEnd: 2,
+                borderRadius: 12,
+                padding: '0 7px',
+                fontWeight: 700,
+                backgroundColor: isSpWin ? '#cf1322' : '#fff7e6',
+                color: isSpWin ? '#ffffff' : '#d46b08',
+                border: isSpWin ? '2px solid #fadb14' : '1px solid #ffd591',
+              }}
+              title={isSpWin ? 'Số đặc biệt (TRÚNG)' : 'Số đặc biệt'}
+            >
+              ĐB: {String(sNum).trim().padStart(2, '0')}
+            </Tag>
+          );
+        };
+
+        const renderTag = (n: string, i: number, itemPlayType?: string, allNums?: any[]) => {
+          const isWinNum = hasWinningNumbers && isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType || record.playType, allNums, i);
           return (
             <Tag
               key={i}
@@ -1523,11 +1825,21 @@ export default function OrderManagement() {
           if (!nums || nums.length === 0) return null;
           const isItemWon = item ? checkItemIsWinningCMS(item, record, wNumbers) : (record.isWinner === true);
           const itemPlayType = item?.playType || record.playType;
+          const itemSpecialNums: string[] = Array.isArray(item?.specialNumbers)
+            ? item.specialNumbers.map((s: any) => String(s).trim()).filter(Boolean)
+            : (Array.isArray(record?.specialNumbers) ? record.specialNumbers.map((s: any) => String(s).trim()).filter(Boolean) : []);
+          const spHitCount = hasWinningNumbers ? itemSpecialNums.filter(s => isSpecialNumberMatchCMS(s, winningSpecial)).length : 0;
 
           if (nums.length <= 3) {
             return (
               <>
-                {nums.map((n, i) => renderTag(n, i, itemPlayType))}
+                {nums.map((n, i) => renderTag(n, i, itemPlayType, nums))}
+                {itemSpecialNums.length > 0 && (
+                  <>
+                    <span style={{ color: '#cbd5e1', marginInline: 2 }}>|</span>
+                    {itemSpecialNums.map((s, sIdx) => renderSpecialTag(s, sIdx))}
+                  </>
+                )}
                 {isItemWon && (
                   <Tag
                     color="error"
@@ -1550,11 +1862,25 @@ export default function OrderManagement() {
 
           const displayNums = nums.slice(0, 3);
           const hiddenCount = nums.length - 3;
-          const hitCount = hasWinningNumbers ? nums.filter(n => isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType)).length : 0;
+          const hitCount = hasWinningNumbers ? nums.filter((n, i) => isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType, nums, i)).length : 0;
+          const totalHitLabel =
+            hitCount > 0 && spHitCount > 0
+              ? `Trúng ${hitCount} số + ${spHitCount} ĐB`
+              : spHitCount > 0
+                ? `Trúng ${spHitCount} số ĐB`
+                : isItemWon
+                  ? `Trúng ${hitCount} số`
+                  : `Khớp ${hitCount} số (Không trúng)`;
 
           return (
             <>
-              {displayNums.map((n: string, i: number) => renderTag(n, i, itemPlayType))}
+              {displayNums.map((n: string, i: number) => renderTag(n, i, itemPlayType, nums))}
+              {itemSpecialNums.length > 0 && (
+                <>
+                  <span style={{ color: '#cbd5e1', marginInline: 2 }}>|</span>
+                  {itemSpecialNums.map((s, sIdx) => renderSpecialTag(s, sIdx))}
+                </>
+              )}
               {isItemWon && (
                 <Tag
                   color="error"
@@ -1573,16 +1899,33 @@ export default function OrderManagement() {
               )}
               <Popover
                 content={
-                  <div style={{ maxWidth: 330, maxHeight: 360, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: 4, padding: '4px 0' }}>
-                    {nums.map((n: string, i: number) => renderTag(n, i, itemPlayType))}
+                  <div style={{ maxWidth: 330, maxHeight: 360, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, padding: '4px 0' }}>
+                    {nums.map((n: string, i: number) => renderTag(n, i, itemPlayType, nums))}
+                    {itemSpecialNums.length > 0 && (
+                      <>
+                        <span style={{ color: '#cbd5e1', marginInline: 2 }}>|</span>
+                        {itemSpecialNums.map((s, sIdx) => renderSpecialTag(s, sIdx))}
+                      </>
+                    )}
                   </div>
                 }
                 title={
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span>Tất cả số đã chọn ({nums.length} số)</span>
-                    {hitCount > 0 && (
-                      <Tag color="error" style={{ margin: 0, fontWeight: 700, backgroundColor: '#ff4d4f', color: '#fff', borderColor: '#ff4d4f' }}>
-                        Trúng {hitCount} số
+                    <span>
+                      Tất cả số đã chọn ({nums.length} số{itemSpecialNums.length > 0 ? ` + ${itemSpecialNums.length} ĐB` : ''})
+                    </span>
+                    {(hitCount > 0 || spHitCount > 0) && (
+                      <Tag
+                        color={(isItemWon || spHitCount > 0) ? 'error' : 'default'}
+                        style={{
+                          margin: 0,
+                          fontWeight: 700,
+                          backgroundColor: (isItemWon || spHitCount > 0) ? '#ff4d4f' : '#f5f5f5',
+                          color: (isItemWon || spHitCount > 0) ? '#fff' : '#595959',
+                          borderColor: (isItemWon || spHitCount > 0) ? '#ff4d4f' : '#d9d9d9',
+                        }}
+                      >
+                        {totalHitLabel}
                       </Tag>
                     )}
                   </div>
@@ -1992,28 +2335,34 @@ export default function OrderManagement() {
           <Space size="small">
             <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Loại cược:</span>
             <AutoComplete
-              style={{ width: 175 }}
+              style={{ width: 190 }}
               value={playTypeFilter}
               options={playTypeOptions}
+              placeholder="VD: Đề giải 8, Lô 4 số..."
               filterOption={(inputValue, option) =>
-                (option?.value ?? '').toString().toLowerCase().includes(inputValue.toLowerCase())
+                (option?.value ?? '').toString().toLowerCase().includes((inputValue || '').toLowerCase())
               }
               onChange={(val) => {
-                setPlayTypeFilter(val);
-                if (!val) applyOrderFilters({ playType: '' });
+                const next = val || '';
+                setPlayTypeFilter(next);
+                if (!next) applyOrderFilters({ playType: '' });
               }}
               onSelect={(val) => {
-                setPlayTypeFilter(val);
-                applyOrderFilters({ playType: val });
+                const next = val || '';
+                setPlayTypeFilter(next);
+                applyOrderFilters({ playType: next });
               }}
-              onBlur={() => applyOrderFilters()}
+              onClear={() => {
+                setPlayTypeFilter('');
+                applyOrderFilters({ playType: '' });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  applyOrderFilters();
+                }
+              }}
               allowClear
-            >
-              <Input
-                placeholder="VD: Đề giải 8, Lô 4 số..."
-                onPressEnter={() => applyOrderFilters()}
-              />
-            </AutoComplete>
+            />
           </Space>
 
           <Space size="small">
@@ -2023,12 +2372,11 @@ export default function OrderManagement() {
               style={{ width: 150 }}
               value={orderIdFilter}
               onChange={e => {
-                const v = e.target.value;
+                const v = e.target.value || '';
                 setOrderIdFilter(v);
                 if (!v) applyOrderFilters({ orderId: '' });
               }}
               onPressEnter={() => applyOrderFilters()}
-              onBlur={() => applyOrderFilters()}
               allowClear
             />
           </Space>
@@ -2040,12 +2388,11 @@ export default function OrderManagement() {
               style={{ width: 145 }}
               value={numberFilter}
               onChange={e => {
-                const v = e.target.value;
+                const v = e.target.value || '';
                 setNumberFilter(v);
                 if (!v) applyOrderFilters({ number: '' });
               }}
               onPressEnter={() => applyOrderFilters()}
-              onBlur={() => applyOrderFilters()}
               allowClear
             />
           </Space>
@@ -2057,12 +2404,11 @@ export default function OrderManagement() {
               style={{ width: 130 }}
               value={drawCodeFilter}
               onChange={e => {
-                const v = e.target.value;
+                const v = e.target.value || '';
                 setDrawCodeFilter(v);
                 if (!v) applyOrderFilters({ drawCode: '' });
               }}
               onPressEnter={() => applyOrderFilters()}
-              onBlur={() => applyOrderFilters()}
               allowClear
             />
           </Space>
@@ -2405,7 +2751,28 @@ export default function OrderManagement() {
             <div><strong>Chi tiết các dãy số ({selectedTicketOrder.items?.length || 1} dãy):</strong></div>
             {(() => {
               const wNumbers = getOrderWinningNumbers(selectedTicketOrder, drawMap);
+              const winningSpecial = getOrderWinningSpecialNumber(selectedTicketOrder, wNumbers, drawMap);
               const isOrderWon = selectedTicketOrder.isWinner === true || (selectedTicketOrder.prizeAmount != null && Number(selectedTicketOrder.prizeAmount) > 0);
+              const renderModalSpecialTag = (sNum: string, sIdx: number) => {
+                const isSpWin = wNumbers.length > 0 && isSpecialNumberMatchCMS(sNum, winningSpecial);
+                return (
+                  <Tag
+                    key={`sp-${sIdx}`}
+                    style={{
+                      borderRadius: 12,
+                      padding: isSpWin ? '2px 9px' : '0 8px',
+                      fontSize: isSpWin ? '14px' : '13px',
+                      fontWeight: 700,
+                      backgroundColor: isSpWin ? '#cf1322' : '#fff7e6',
+                      color: isSpWin ? '#fff' : '#d46b08',
+                      border: isSpWin ? '2px solid #fadb14' : '1px solid #ffd591',
+                    }}
+                    title={isSpWin ? 'Số đặc biệt (TRÚNG)' : 'Số đặc biệt'}
+                  >
+                    ĐB: {String(sNum).trim().padStart(2, '0')}
+                  </Tag>
+                );
+              };
 
               return (
                 <div style={{ padding: 12, backgroundColor: '#f9f9f9', borderRadius: 8, marginTop: 8, maxHeight: '450px', overflowY: 'auto' }}>
@@ -2414,6 +2781,9 @@ export default function OrderManagement() {
                       const isWinningItem = checkItemIsWinningCMS(item, selectedTicketOrder, wNumbers);
                       const itemNumbers = Array.isArray(item.numbers)
                         ? item.numbers.flatMap((n: any) => String(n).trim().split(/\s+/)).filter(Boolean)
+                        : [];
+                      const itemSpecialNumbers: string[] = Array.isArray(item.specialNumbers)
+                        ? item.specialNumbers.map((s: any) => String(s).trim()).filter(Boolean)
                         : [];
 
                       return (
@@ -2447,9 +2817,9 @@ export default function OrderManagement() {
                             )}
                           </div>
 
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 6 }}>
                             {itemNumbers.map((n: string, i: number) => {
-                              const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, item?.playType || selectedTicketOrder.playType);
+                              const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, item?.playType || selectedTicketOrder.playType, itemNumbers, i);
                               return (
                                 <Tag
                                   key={i}
@@ -2467,6 +2837,12 @@ export default function OrderManagement() {
                                 </Tag>
                               );
                             })}
+                            {itemSpecialNumbers.length > 0 && (
+                              <>
+                                <span style={{ color: '#cbd5e1', marginInline: 2 }}>|</span>
+                                {itemSpecialNumbers.map((s, sIdx) => renderModalSpecialTag(s, sIdx))}
+                              </>
+                            )}
                           </div>
 
                           <div style={{ fontSize: '13px', color: isWinningItem ? '#cf1322' : '#666', marginTop: 6, fontWeight: isWinningItem ? 600 : 'normal' }}>
@@ -2483,9 +2859,9 @@ export default function OrderManagement() {
                       );
                     })
                   ) : (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {(Array.isArray(selectedTicketOrder.numbers) ? selectedTicketOrder.numbers.flatMap((n: any) => String(n).trim().split(/\s+/)).filter(Boolean) : []).map((n: string, i: number) => {
-                        const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, selectedTicketOrder.playType);
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                      {(Array.isArray(selectedTicketOrder.numbers) ? selectedTicketOrder.numbers.flatMap((n: any) => String(n).trim().split(/\s+/)).filter(Boolean) : []).map((n: string, i: number, arr: string[]) => {
+                        const isWinNum = isNumberMatchCMS(n, selectedTicketOrder.gameType, wNumbers, selectedTicketOrder.playType, arr, i);
                         return (
                           <Tag
                             key={i}
@@ -2503,6 +2879,12 @@ export default function OrderManagement() {
                           </Tag>
                         );
                       })}
+                      {Array.isArray(selectedTicketOrder.specialNumbers) && selectedTicketOrder.specialNumbers.length > 0 && (
+                        <>
+                          <span style={{ color: '#cbd5e1', marginInline: 2 }}>|</span>
+                          {selectedTicketOrder.specialNumbers.map((s: any, sIdx: number) => renderModalSpecialTag(String(s).trim(), sIdx))}
+                        </>
+                      )}
                       {isOrderWon && <Tag color="error" style={{ fontWeight: 'bold' }}>TRÚNG</Tag>}
                     </div>
                   )}

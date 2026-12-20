@@ -4,8 +4,8 @@ const MAIN_API_URL = 'https://api-vuaxoso.vipmarts.com/api';
 const LOCAL_API_URL = 'http://localhost:5001/api';
 
 const api = axios.create({
-  // baseURL: LOCAL_API_URL,
   baseURL: MAIN_API_URL,
+  // baseURL: LOCAL_API_URL,
   headers: {
     'Content-Type': 'application/json',
   },
