@@ -1,8 +1,52 @@
 import { useEffect, useState, useMemo } from 'react';
 import api from '../services/api';
 import { Table, Button, Space, Form, Input, Select, Modal, Switch, message, InputNumber, Radio, Checkbox, Card, Tag, Typography, Popover } from 'antd';
-import { EditOutlined, MoreOutlined, ReloadOutlined } from '@ant-design/icons';
+import { EditOutlined, MoreOutlined, ReloadOutlined, ArrowLeftOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { isDerived3MienGame } from '../utils/gameUtils';
+
+const DEFAULT_CUTOFF_MAP: Record<string, { cutoff: string; secondCutoff?: string }> = {
+  MN: { cutoff: '16:10' },
+  MT: { cutoff: '17:10' },
+  MB: { cutoff: '18:10' },
+  loto_235: { cutoff: '18:10' },
+  loto_cap: { cutoff: '18:10' },
+  truot_loto: { cutoff: '18:10' },
+  bao_loto_2: { cutoff: '18:10' },
+  lotto_535: { cutoff: '12:00', secondCutoff: '20:00' },
+  lotto_570: { cutoff: '12:30', secondCutoff: '20:30' },
+  power_655: { cutoff: '17:20' },
+  mega_645: { cutoff: '17:20' },
+  max_3d: { cutoff: '17:20' },
+  max_3d_pro: { cutoff: '17:20' },
+  max_4d: { cutoff: '17:20' },
+  dientoan_636: { cutoff: '17:20' },
+  bao_636: { cutoff: '17:20' },
+  than_tai_4: { cutoff: '17:20' },
+  dientoan_123: { cutoff: '17:20' },
+};
+
+const splitHHMM = (timeStr?: string, fallbackHour = '17', fallbackMinute = '20') => {
+  if (timeStr && /^\d{1,2}:\d{1,2}$/.test(timeStr.trim())) {
+    const [h, m] = timeStr.trim().split(':');
+    return {
+      hour: h.padStart(2, '0'),
+      minute: m.padStart(2, '0'),
+    };
+  }
+  return { hour: fallbackHour, minute: fallbackMinute };
+};
+
+const getDrawTimesDisplay = (cron?: string): string => {
+  if (!cron) return '';
+  if (cron.startsWith('*/')) return '';
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return '';
+  const minStr = parts[0].padStart(2, '0');
+  return parts[1]
+    .split(',')
+    .map((h) => `${h.padStart(2, '0')}:${minStr}`)
+    .join(' & ');
+};
 
 export default function GameManagement() {
   const [games, setGames] = useState<any[]>([]);
@@ -14,7 +58,9 @@ export default function GameManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingGame, setEditingGame] = useState<any>(null);
+  const [returnToGame, setReturnToGame] = useState<any>(null);
   const [scheduleMode, setScheduleMode] = useState('none');
+  const [hasSecondSession, setHasSecondSession] = useState(false);
 
   const [form] = Form.useForm();
 
@@ -55,6 +101,8 @@ export default function GameManagement() {
     form.resetFields();
     setEditingId(null);
     setEditingGame(null);
+    setReturnToGame(null);
+    setHasSecondSession(false);
   };
 
   const handleSubmit = async (values: any) => {
@@ -68,16 +116,40 @@ export default function GameManagement() {
       } else if (values.scheduleMode === 'interval') {
         finalCron = `*/${values.intervalMins || 10} * * * *`;
       } else if (values.scheduleMode === 'daily') {
-        finalCron = `${parseInt(values.minute)} ${parseInt(values.hour)} * * *`;
+        const hourExpr = hasSecondSession && values.secondHour !== undefined
+          ? `${parseInt(values.hour, 10)},${parseInt(values.secondHour, 10)}`
+          : `${parseInt(values.hour, 10)}`;
+        finalCron = `${parseInt(values.minute, 10)} ${hourExpr} * * *`;
       } else if (values.scheduleMode === 'weekly') {
         const d = (values.days && values.days.length > 0) ? values.days.join(',') : '*';
-        finalCron = `${parseInt(values.minute)} ${parseInt(values.hour)} * * ${d}`;
+        const hourExpr = hasSecondSession && values.secondHour !== undefined
+          ? `${parseInt(values.hour, 10)},${parseInt(values.secondHour, 10)}`
+          : `${parseInt(values.hour, 10)}`;
+        finalCron = `${parseInt(values.minute, 10)} ${hourExpr} * * ${d}`;
       }
 
-      const payload = {
+      const payload: any = {
         ...values,
-        cronExpression: finalCron
+        cronExpression: finalCron,
       };
+
+      if (!isLode && values.scheduleMode !== 'interval' && values.cutoffHour && values.cutoffMinute) {
+        payload.cutoffTime = `${values.cutoffHour}:${values.cutoffMinute}`;
+        if (hasSecondSession && values.secondCutoffHour && values.secondCutoffMinute) {
+          payload.secondCutoffTime = `${values.secondCutoffHour}:${values.secondCutoffMinute}`;
+        }
+      }
+
+      delete payload.scheduleMode;
+      delete payload.intervalMins;
+      delete payload.hour;
+      delete payload.secondHour;
+      delete payload.minute;
+      delete payload.days;
+      delete payload.cutoffHour;
+      delete payload.cutoffMinute;
+      delete payload.secondCutoffHour;
+      delete payload.secondCutoffMinute;
 
       if (editingId && editingId !== 'xoso_3mien_default') {
         await api.put(`/games/${editingId}`, payload);
@@ -95,13 +167,15 @@ export default function GameManagement() {
     }
   };
 
-  const openEdit = (record: any) => {
+  const openEdit = (record: any, fromDerivedGame?: any) => {
+    setReturnToGame(fromDerivedGame || null);
     setEditingId(record._id);
     setEditingGame(record);
 
     let mode = 'none';
     let intervalMins = 10;
     let hour = '18';
+    let secondHour: string | undefined = undefined;
     let minute = '00';
     let days = ['1', '2', '3', '4', '5', '6', '0'];
 
@@ -109,12 +183,16 @@ export default function GameManagement() {
     if (cron) {
       if (cron.startsWith('*/') && cron.endsWith('* * * *')) {
         mode = 'interval';
-        intervalMins = parseInt(cron.split(' ')[0].replace('*/', ''));
+        intervalMins = parseInt(cron.split(' ')[0].replace('*/', ''), 10) || 10;
       } else {
         const parts = cron.split(' ');
         if (parts.length === 5) {
           minute = parts[0].padStart(2, '0');
-          hour = parts[1].padStart(2, '0');
+          const hoursList = parts[1].split(',');
+          hour = hoursList[0].padStart(2, '0');
+          if (hoursList.length > 1) {
+            secondHour = hoursList[1].padStart(2, '0');
+          }
           if (parts[4] === '*') {
             mode = 'daily';
           } else {
@@ -125,17 +203,50 @@ export default function GameManagement() {
       }
     }
 
+    const defaultCfg = DEFAULT_CUTOFF_MAP[record.code] || { cutoff: '17:20' };
+    const effectiveCutoff = record.cutoffTime || defaultCfg.cutoff;
+    const effectiveSecondCutoff = record.secondCutoffTime || defaultCfg.secondCutoff;
+    const isDualSession = Boolean(secondHour || effectiveSecondCutoff);
+
+    const parsedCutoff = splitHHMM(effectiveCutoff, '17', '20');
+    const parsedSecondCutoff = splitHHMM(effectiveSecondCutoff, '20', '00');
+
     setScheduleMode(mode);
+    setHasSecondSession(isDualSession);
     form.setFieldsValue({
       ...record,
       badge: record.badge || '',
       scheduleMode: mode,
       intervalMins,
       hour,
+      secondHour,
       minute,
-      days
+      days,
+      cutoffHour: parsedCutoff.hour,
+      cutoffMinute: parsedCutoff.minute,
+      secondCutoffHour: parsedSecondCutoff.hour,
+      secondCutoffMinute: parsedSecondCutoff.minute,
     });
     setIsModalOpen(true);
+  };
+
+  const openRegionDetail = async (targetCode: string) => {
+    let target = games.find((g) => g.code === targetCode);
+    if (!target) {
+      try {
+        const { data } = await api.get('/games', { params: { admin: 'true' } });
+        if (Array.isArray(data)) {
+          target = data.find((g: any) => g.code === targetCode);
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!target) {
+      message.warning(`Không tìm thấy cấu hình game "${targetCode}".`);
+      return;
+    }
+    openEdit(target, editingGame);
   };
 
   const columns: any = [
@@ -166,6 +277,36 @@ export default function GameManagement() {
         const colors: any = { vietlott: 'red', dientoan: 'blue', kienthiet: 'green', lode: 'purple' };
         const labels: any = { vietlott: 'VIETLOTT', dientoan: 'DIENTOAN', kienthiet: 'KIENTHIET', lode: 'LÔ ĐỀ' };
         return <Tag color={colors[type] || 'default'}>{labels[type] || (type || '').toUpperCase()}</Tag>;
+      }
+    },
+    {
+      title: 'Lịch chốt vé',
+      key: 'cutoffTime',
+      render: (_: any, record: any) => {
+        if (isDerived3MienGame(record)) {
+          const code = (record.code || '').toLowerCase();
+          if (code === 'max_3d_pro' || code === 'max_3d_plus') {
+            const max3d = games.find((g) => g.code === 'max_3d');
+            return <Tag color="geekblue">Theo MAX 3D ({max3d?.cutoffTime || '17:20'})</Tag>;
+          }
+          if (['loto_235', 'loto_cap', 'bao_loto_2', 'truot_loto'].includes(code)) {
+            const mb = games.find((g) => g.code === 'MB');
+            return <Tag color="blue">Theo Miền Bắc ({mb?.cutoffTime || '18:10'})</Tag>;
+          }
+          return <Tag color="blue">Theo 3 Miền (MN/MT/MB)</Tag>;
+        }
+        if ((record.cronExpression || '').startsWith('*/') || record.code === 'keno' || record.code === 'bingo18') {
+          return <Tag color="cyan">Theo kỳ ({record.drawDurationMinutes || 8}p/kỳ)</Tag>;
+        }
+        const defaultCfg = DEFAULT_CUTOFF_MAP[record.code];
+        const cutoff = record.cutoffTime || defaultCfg?.cutoff;
+        const second = record.secondCutoffTime || defaultCfg?.secondCutoff;
+        if (!cutoff) return <span style={{ color: '#999' }}>Không có</span>;
+        return (
+          <Tag icon={<ClockCircleOutlined />} color="volcano">
+            {second ? `${cutoff} & ${second}` : cutoff}
+          </Tag>
+        );
       }
     },
     {
@@ -320,33 +461,101 @@ export default function GameManagement() {
         open={isModalOpen}
         onCancel={closeModal}
         footer={null}
-        width={600}
+        width={620}
       >
+        {returnToGame && (
+          <div style={{ marginBottom: 12 }}>
+            <Button
+              size="small"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => openEdit(returnToGame)}
+            >
+              Quay lại {returnToGame.name}
+            </Button>
+          </div>
+        )}
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
 
-          {isLodeEditing ? (
-            <Card size="small" style={{ marginBottom: 16, background: '#f6ffed', borderColor: '#b7eb8f' }}>
-              <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                <Typography.Text strong style={{ color: '#389e0d', fontSize: 14 }}>
-                  ℹ️ Lịch mở thưởng tự động theo Xổ Số Kiến Thiết 3 Miền
-                </Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Trò chơi này ăn theo kết quả Xổ Số Kiến Thiết 3 Miền nên không cần cài đặt lịch quay độc lập. Trò chơi tự động lấy lịch quay và kết quả từ 3 đài Kiến Thiết tương ứng:
-                </Typography.Text>
-                <div style={{ marginLeft: 16, fontSize: 13, color: '#333', lineHeight: 1.8 }}>
-                  <div>• <strong>Miền Nam (MN):</strong> Chốt vé 16:10 — Xổ thưởng 16:15</div>
-                  <div>• <strong>Miền Trung (MT):</strong> Chốt vé 17:10 — Xổ thưởng 17:15</div>
-                  <div>• <strong>Miền Bắc (MB):</strong> Chốt vé 18:10 — Xổ thưởng 18:15</div>
-                </div>
-                <Typography.Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic', marginTop: 4 }}>
-                  * Kết quả mở thưởng và tính trúng/thua tự động dò theo kết quả xổ số của các tỉnh thành trong ngày.
-                </Typography.Text>
-              </Space>
-            </Card>
-          ) : (
+          {isLodeEditing ? (() => {
+            const code = (editingGame?.code || '').toLowerCase();
+            const isMax3dDerived = code === 'max_3d_pro' || code === 'max_3d_plus';
+            const isMbOnlyDerived = ['loto_235', 'loto_cap', 'bao_loto_2', 'truot_loto'].includes(code);
+
+            const getRegionInfo = (regionCode: string, label: string, fallbackCutoff: string, fallbackDraw: string) => {
+              const g = games.find((item) => item.code === regionCode);
+              const cutoff = g?.cutoffTime || DEFAULT_CUTOFF_MAP[regionCode]?.cutoff || fallbackCutoff;
+              const draw = getDrawTimesDisplay(g?.cronExpression) || fallbackDraw;
+              return { code: regionCode, label, cutoff, draw };
+            };
+
+            const regionList = isMax3dDerived
+              ? [getRegionInfo('max_3d', 'MAX 3D', '17:20', '18:00')]
+              : isMbOnlyDerived
+              ? [getRegionInfo('MB', 'Miền Bắc (MB)', '18:10', '18:15')]
+              : [
+                  getRegionInfo('MN', 'Miền Nam (MN)', '16:10', '16:15'),
+                  getRegionInfo('MT', 'Miền Trung (MT)', '17:10', '17:15'),
+                  getRegionInfo('MB', 'Miền Bắc (MB)', '18:10', '18:15'),
+                ];
+
+            return (
+              <Card size="small" style={{ marginBottom: 16, background: '#f6ffed', borderColor: '#b7eb8f' }}>
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  <Typography.Text strong style={{ color: '#389e0d', fontSize: 14 }}>
+                    ℹ️ {isMax3dDerived
+                      ? 'Lịch mở thưởng tự động theo MAX 3D'
+                      : isMbOnlyDerived
+                      ? 'Lịch mở thưởng tự động theo Xổ Số Miền Bắc (MB)'
+                      : 'Lịch mở thưởng tự động theo Xổ Số Kiến Thiết 3 Miền'}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                    {isMax3dDerived
+                      ? 'Trò chơi này dùng chung kỳ quay với MAX 3D. Nhấn nút bên dưới để mở chi tiết và chỉnh sửa lịch chốt của MAX 3D:'
+                      : isMbOnlyDerived
+                      ? 'Trò chơi này ăn theo kết quả Xổ Số Kiến Thiết Miền Bắc (MB). Nhấn nút bên dưới để mở chi tiết và chỉnh sửa lịch chốt vé của Miền Bắc:'
+                      : 'Trò chơi này ăn theo kết quả Xổ Số Kiến Thiết 3 Miền. Nhấn nút ở từng miền để mở chi tiết và chỉnh sửa lịch chốt vé tương ứng:'}
+                  </Typography.Text>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                    {regionList.map((r) => (
+                      <div
+                        key={r.code}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          background: '#fff',
+                          border: '1px solid #d9f7be',
+                          borderRadius: 6,
+                          padding: '8px 12px',
+                        }}
+                      >
+                        <div style={{ fontSize: 13, color: '#333' }}>
+                          <strong>{r.label}:</strong> Chốt vé <Tag color="volcano" style={{ marginInline: 2 }}>{r.cutoff}</Tag> — Xổ thưởng <Tag color="green" style={{ marginInline: 2 }}>{r.draw}</Tag>
+                        </div>
+                        <Button
+                          size="small"
+                          type="primary"
+                          ghost
+                          icon={<EditOutlined />}
+                          onClick={() => openRegionDetail(r.code)}
+                        >
+                          Mở chi tiết {r.code}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic', marginTop: 2 }}>
+                    * Mọi thay đổi lịch chốt tại miền/game gốc sẽ tự động áp dụng cho trò chơi này.
+                  </Typography.Text>
+                </Space>
+              </Card>
+            );
+          })() : (
             <>
-              <Card size="small" title="Cấu hình lịch mở thưởng tự động" style={{ marginBottom: 16 }}>
-                <Form.Item name="scheduleMode" style={{ marginBottom: 16 }}>
+              <Card size="small" title="Cấu hình lịch chốt vé & mở thưởng" style={{ marginBottom: 16 }}>
+                <Form.Item name="scheduleMode" label="Chế độ lịch quay" style={{ marginBottom: 16 }}>
                   <Radio.Group onChange={(e) => setScheduleMode(e.target.value)}>
                     <Space direction="vertical">
                       <Radio value="interval">Chạy liên tục (cách nhau X phút)</Radio>
@@ -363,16 +572,69 @@ export default function GameManagement() {
                   </Form.Item>
                 )}
 
+                {scheduleMode !== 'interval' && (
+                  <>
+                    <div style={{ background: '#fff7e6', border: '1px solid #ffd591', borderRadius: 6, padding: 12, marginBottom: 16 }}>
+                      <Typography.Text strong style={{ display: 'block', marginBottom: 8, color: '#d46b08' }}>
+                        <ClockCircleOutlined /> Giờ chốt vé (Ngừng nhận cược - Giờ VN)
+                      </Typography.Text>
+                      <div style={{ display: 'flex', gap: 16, marginBottom: hasSecondSession ? 12 : 0 }}>
+                        <Form.Item name="cutoffHour" label={hasSecondSession ? 'Giờ chốt kỳ 1' : 'Giờ chốt'} style={{ flex: 1, margin: 0 }}>
+                          <Select>
+                            {Array.from({ length: 24 }, (_, i) => (
+                              <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
+                            ))}
+                          </Select>
+                        </Form.Item>
+                        <Form.Item name="cutoffMinute" label={hasSecondSession ? 'Phút chốt kỳ 1' : 'Phút chốt'} style={{ flex: 1, margin: 0 }}>
+                          <Select>
+                            {Array.from({ length: 60 }, (_, i) => (
+                              <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
+                            ))}
+                          </Select>
+                        </Form.Item>
+                      </div>
+                      {hasSecondSession && (
+                        <div style={{ display: 'flex', gap: 16 }}>
+                          <Form.Item name="secondCutoffHour" label="Giờ chốt kỳ 2" style={{ flex: 1, margin: 0 }}>
+                            <Select>
+                              {Array.from({ length: 24 }, (_, i) => (
+                                <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
+                              ))}
+                            </Select>
+                          </Form.Item>
+                          <Form.Item name="secondCutoffMinute" label="Phút chốt kỳ 2" style={{ flex: 1, margin: 0 }}>
+                            <Select>
+                              {Array.from({ length: 60 }, (_, i) => (
+                                <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
+                              ))}
+                            </Select>
+                          </Form.Item>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+
                 {(scheduleMode === 'daily' || scheduleMode === 'weekly') && (
-                  <div style={{ display: 'flex', gap: 16, marginBottom: scheduleMode === 'weekly' ? 16 : 0 }}>
-                    <Form.Item name="hour" label="Giờ" style={{ flex: 1, margin: 0 }}>
+                  <div style={{ display: 'flex', gap: 16, marginBottom: scheduleMode === 'weekly' ? 16 : 0, flexWrap: 'wrap' }}>
+                    <Form.Item name="hour" label={hasSecondSession ? 'Giờ xổ kỳ 1' : 'Giờ xổ'} style={{ flex: 1, minWidth: 100, margin: 0 }}>
                       <Select>
                         {Array.from({ length: 24 }, (_, i) => (
                           <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
                         ))}
                       </Select>
                     </Form.Item>
-                    <Form.Item name="minute" label="Phút" style={{ flex: 1, margin: 0 }}>
+                    {hasSecondSession && (
+                      <Form.Item name="secondHour" label="Giờ xổ kỳ 2" style={{ flex: 1, minWidth: 100, margin: 0 }}>
+                        <Select>
+                          {Array.from({ length: 24 }, (_, i) => (
+                            <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
+                          ))}
+                        </Select>
+                      </Form.Item>
+                    )}
+                    <Form.Item name="minute" label="Phút xổ" style={{ flex: 1, minWidth: 100, margin: 0 }}>
                       <Select>
                         {Array.from({ length: 60 }, (_, i) => (
                           <Select.Option key={i} value={String(i).padStart(2, '0')}>{String(i).padStart(2, '0')}</Select.Option>
@@ -397,13 +659,15 @@ export default function GameManagement() {
                 )}
               </Card>
 
-              <Form.Item
-                name="drawDurationMinutes"
-                label="Thời lượng 1 kỳ (Phút)"
-                extra="Sau bao lâu kể từ lúc mở thì sẽ đóng kỳ quay?"
-              >
-                <InputNumber min={1} style={{ width: '100%' }} />
-              </Form.Item>
+              {scheduleMode === 'interval' && (
+                <Form.Item
+                  name="drawDurationMinutes"
+                  label="Thời lượng 1 kỳ (Phút)"
+                  extra="Sau bao lâu kể từ lúc mở thì sẽ đóng kỳ quay?"
+                >
+                  <InputNumber min={1} style={{ width: '100%' }} />
+                </Form.Item>
+              )}
             </>
           )}
 

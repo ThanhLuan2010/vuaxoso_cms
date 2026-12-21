@@ -875,7 +875,8 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
     if (bac === 3) return matchCount >= 2;
     if (bac === 4) return matchCount >= 2;
     if (bac === 5 || bac === 6) return matchCount >= 3;
-    if (bac >= 7 && bac <= 9) return matchCount >= 4;
+    if (bac === 7) return matchCount >= 4;
+    if (bac === 8 || bac === 9) return matchCount >= 5 || matchCount === 0;
     if (bac === 10) return matchCount >= 5 || matchCount === 0;
     return matchCount >= 2;
   }
@@ -1863,14 +1864,22 @@ export default function OrderManagement() {
           const displayNums = nums.slice(0, 3);
           const hiddenCount = nums.length - 3;
           const hitCount = hasWinningNumbers ? nums.filter((n, i) => isNumberMatchCMS(n, record.gameType, wNumbers, itemPlayType, nums, i)).length : 0;
+          const isKenoZeroWin =
+            isItemWon &&
+            hitCount === 0 &&
+            spHitCount === 0 &&
+            (record.gameType || '').toLowerCase().includes('keno') &&
+            nums.length >= 8;
           const totalHitLabel =
             hitCount > 0 && spHitCount > 0
               ? `Trúng ${hitCount} số + ${spHitCount} ĐB`
               : spHitCount > 0
                 ? `Trúng ${spHitCount} số ĐB`
-                : isItemWon
-                  ? `Trúng ${hitCount} số`
-                  : `Khớp ${hitCount} số (Không trúng)`;
+                : isKenoZeroWin
+                  ? 'Trúng 0 số (Hoàn thưởng)'
+                  : isItemWon
+                    ? `Trúng ${hitCount} số`
+                    : `Khớp ${hitCount} số (Không trúng)`;
 
           return (
             <>
