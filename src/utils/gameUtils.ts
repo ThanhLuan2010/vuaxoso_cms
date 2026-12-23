@@ -5,7 +5,8 @@
  * - Lô tô 2, 3, 4 Cặp (loto_cap)
  * - Bao Lô tô 2 Số (bao_loto_2)
  * - Trượt Lô tô 4, 8, 10 Cặp (truot_loto)
- * Các game này dùng chung bảng kết quả và lịch mở thưởng của đài XSKT Miền Bắc (MB)
+ * - Bao 6x36 (bao_636 - chỉ là lối tắt trên mobile vào dientoan_636)
+ * Các game này dùng chung bảng kết quả và lịch mở thưởng của game gốc
  * nên KHÔNG có lồng quay số riêng và KHÔNG CẦN tạo kỳ quay (draw) độc lập.
  */
 export const isDerived3MienGame = (gameOrId: any, gamesList?: any[]): boolean => {
@@ -28,12 +29,14 @@ export const isDerived3MienGame = (gameOrId: any, gamesList?: any[]): boolean =>
     code === "truot_loto" ||
     code === "max_3d_pro" ||
     code === "max_3d_plus" ||
+    code === "bao_636" ||
     name.includes("lô đề 3 miền") ||
     name.includes("lô tô 2, 3, 5") ||
     name.includes("lô tô 2, 3, 4") ||
     name.includes("bao lô tô 2") ||
     name.includes("trượt lô tô") ||
     name.includes("max 3d pro") ||
-    name.includes("max 3d+")
+    name.includes("max 3d+") ||
+    name.includes("bao 6x36")
   );
 };

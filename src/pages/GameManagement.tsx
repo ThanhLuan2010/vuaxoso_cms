@@ -20,7 +20,6 @@ const DEFAULT_CUTOFF_MAP: Record<string, { cutoff: string; secondCutoff?: string
   max_3d_pro: { cutoff: '17:20' },
   max_4d: { cutoff: '17:20' },
   dientoan_636: { cutoff: '17:20' },
-  bao_636: { cutoff: '17:20' },
   than_tai_4: { cutoff: '17:20' },
   dientoan_123: { cutoff: '17:20' },
 };
@@ -285,6 +284,10 @@ export default function GameManagement() {
       render: (_: any, record: any) => {
         if (isDerived3MienGame(record)) {
           const code = (record.code || '').toLowerCase();
+          if (code === 'bao_636') {
+            const dt636 = games.find((g) => g.code === 'dientoan_636');
+            return <Tag color="geekblue">Theo ĐIỆN TOÁN 6x36 ({dt636?.cutoffTime || '17:20'})</Tag>;
+          }
           if (code === 'max_3d_pro' || code === 'max_3d_plus') {
             const max3d = games.find((g) => g.code === 'max_3d');
             return <Tag color="geekblue">Theo MAX 3D ({max3d?.cutoffTime || '17:20'})</Tag>;
@@ -315,6 +318,9 @@ export default function GameManagement() {
       key: 'cronExpression',
       render: (text: string, record: any) => {
           if (isDerived3MienGame(record)) {
+            if ((record.code || '').toLowerCase() === 'bao_636') {
+              return <Tag color="blue">Theo lịch ĐIỆN TOÁN 6x36</Tag>;
+            }
             return <Tag color="blue">Theo lịch Kiến Thiết</Tag>;
           }
           return text ? <code>{text}</code> : <span style={{ color: '#999' }}>Không có</span>;
@@ -326,6 +332,9 @@ export default function GameManagement() {
       key: 'drawDurationMinutes',
       render: (val: number, record: any) => {
           if (isDerived3MienGame(record)) {
+            if ((record.code || '').toLowerCase() === 'bao_636') {
+              return <Tag color="orange">Theo lịch quay ĐIỆN TOÁN 6x36</Tag>;
+            }
             return <Tag color="orange">Theo lịch quay Kiến Thiết</Tag>;
           }
           return (val && val > 0 && (record.code || '').toLowerCase().includes('keno')) ? `${val} phút` : <Tag color="orange">Theo lịch quay</Tag>;
