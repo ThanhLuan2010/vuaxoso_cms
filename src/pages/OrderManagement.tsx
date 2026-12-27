@@ -96,9 +96,11 @@ const getOrderProvinceName = (record: Order): string => {
   const gameNames: Record<string, string> = {
     loto_235: 'LÔ TÔ 2,3,5',
     loto_cap: 'LÔ TÔ CẶP',
+    bao_loto_2: 'BAO LÔ TÔ 2 SỐ',
     dientoan_636: 'ĐIỆN TOÁN 6X36',
     bao_636: 'BAO 6X36',
     dientoan_123: 'ĐIỆN TOÁN 1*2*3',
+    dientoan123: 'ĐIỆN TOÁN 1*2*3',
     truot_loto: 'TRƯỢT LÔ TÔ',
     than_tai_4: 'THẦN TÀI 4',
     power_655: 'POWER 6/55',
@@ -107,9 +109,31 @@ const getOrderProvinceName = (record: Order): string => {
     max_4d: 'MAX 4D',
     keno: 'KENO',
     bao_keno: 'BAO KENO',
+    clln_keno: 'KENO CL/LN',
     bingo18: 'BINGO18',
+    lotto_535: 'LOTTO 5/35',
+    lotto_570: 'LOTTO 5/70',
   };
   return record.provinceName || gameNames[record.gameType] || (record.gameType ? record.gameType.toUpperCase() : '-');
+};
+
+const matchesOrderGameTypeFilter = (order: any, filterVal: string): boolean => {
+  if (!filterVal || filterVal === 'all') return true;
+  const g = (order?.gameType || '').toLowerCase();
+  const prov = (order?.provinceName || '').toLowerCase();
+
+  const f = filterVal.toLowerCase();
+  if (f === 'power_655') return g === 'power_655' || g === 'power';
+  if (f === 'mega_645') return g === 'mega_645' || g === 'mega';
+  if (f === 'max_3d') return ['max_3d', 'max_3d_pro', 'max_3d_plus', 'max3d'].includes(g);
+  if (f === 'max_4d') return g === 'max_4d' || g === 'max4d';
+  if (f === 'bingo18') return g === 'bingo18' || g === 'bingo_18';
+  if (f === 'than_tai_4') return g === 'than_tai_4' || g === 'than_tai';
+  if (f === 'dientoan_123') return ['dientoan_123', 'dientoan123', 'dt123'].includes(g);
+  if (f === 'mb') return g === 'mb' || g === 'xsmb' || g === 'kienthiet_mb' || /miền bắc|hà nội|mb/i.test(prov);
+  if (f === 'mt') return g === 'mt' || g === 'xsmt' || g === 'kienthiet_mt';
+  if (f === 'mn') return g === 'mn' || g === 'xsmn' || g === 'kienthiet_mn';
+  return g === f;
 };
 
 const getOrderResult = (record: Order): 'win' | 'lose' | 'pending' | 'cancelled' => {
@@ -469,6 +493,60 @@ const getDientoan636MatchInfoCMS = (nums: any[], wNumbers: string[], playType?: 
   return { main6Set, cleanNums, matchCount, isWin };
 };
 
+const parseBingo18DiceCMS = (wNumbers: string[]): number[] => {
+  if (!Array.isArray(wNumbers) || wNumbers.length === 0) return [];
+  if (wNumbers.length === 3) {
+    const parsed = wNumbers.map(x => parseInt(String(x).trim(), 10)).filter(n => !isNaN(n) && n >= 1 && n <= 6);
+    if (parsed.length === 3) return parsed;
+  }
+  const digits = wNumbers.join(' ').replace(/[^1-6]/g, '');
+  if (digits.length >= 3) {
+    return digits.slice(0, 3).split('').map(Number);
+  }
+  return wNumbers.map(x => parseInt(String(x).trim(), 10)).filter(n => !isNaN(n) && n >= 1 && n <= 6).slice(0, 3);
+};
+
+const isBingo18BetMatchCMS = (rawBet: string, wNumbers: string[], playType?: string): boolean => {
+  const wDice = parseBingo18DiceCMS(wNumbers);
+  if (wDice.length !== 3) return false;
+  const wSum = wDice.reduce((a, b) => a + b, 0);
+  const bet = String(rawBet || '').replace(/^dãy\s+[a-z]:\s*/i, '').trim();
+  if (!bet) return false;
+  const pType = (playType || '').toLowerCase();
+
+  if (pType.includes('tổng') || pType.includes('tong')) {
+    const betSum = parseInt(bet, 10);
+    return !isNaN(betSum) && betSum === wSum;
+  }
+
+  if (
+    pType.includes('tài') || pType.includes('tai') ||
+    pType.includes('xỉu') || pType.includes('xiu') ||
+    pType.includes('hoà') || pType.includes('hoa') || pType.includes('hòa')
+  ) {
+    const betLower = bet.toLowerCase();
+    if (betLower === 'tài' || betLower === 'tai') return wSum >= 12 && wSum <= 18;
+    if (betLower === 'xỉu' || betLower === 'xiu') return wSum >= 3 && wSum <= 9;
+    if (betLower === 'hoà' || betLower === 'hoa' || betLower === 'hòa') return wSum === 10 || wSum === 11;
+    return false;
+  }
+
+  const digits = bet.replace(/\D/g, '');
+  if (digits.length === 1) {
+    const d = parseInt(digits, 10);
+    return wDice.filter(n => n === d).length >= 1;
+  }
+  if (digits.length === 2 && digits[0] === digits[1]) {
+    const d = parseInt(digits[0], 10);
+    return wDice.filter(n => n === d).length >= 2;
+  }
+  if (digits.length === 3 && digits[0] === digits[1] && digits[1] === digits[2]) {
+    const d = parseInt(digits[0], 10);
+    return wDice.filter(n => n === d).length === 3;
+  }
+  return false;
+};
+
 const isNumberMatchCMS = (
   n: string,
   gameType?: string,
@@ -724,16 +802,15 @@ const isNumberMatchCMS = (
     return main6.has(cleanN.padStart(2, '0'));
   }
 
-  // 2. Khớp hoàn toàn (Keno, Vietlott, Max 3D/4D, v.v.)
+  // 2. Bingo 18 (kiểm tra trước so khớp chung để tránh trùng số tổng với mặt xúc xắc)
+  if (gType === 'bingo18' || gType === 'bingo_18' || gType.includes('bingo')) {
+    return isBingo18BetMatchCMS(cleanN, wNumbers, playType);
+  }
+
+  // 3. Khớp hoàn toàn (Keno, Vietlott, Max 3D/4D, v.v.)
   if (wNumbers.includes(cleanN)) return true;
   const pad2 = cleanN.padStart(2, '0');
   if (wNumbers.some(w => String(w).trim().padStart(2, '0') === pad2)) return true;
-
-  // 3. Bingo 18
-  if (gType === 'bingo18' || gType === 'bingo_18') {
-    const digits = cleanN.replace(/\D/g, '');
-    if (digits.length > 0 && wNumbers.some(w => digits.includes(String(w)))) return true;
-  }
 
   return false;
 };
@@ -905,8 +982,8 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
 
   // --- BINGO 18 ---
   if (gType.includes('bingo')) {
-    const digits = flatNums.join('').replace(/\D/g, '');
-    return digits.length > 0 && wNumbers.some(w => digits.includes(String(w)));
+    const effectivePlayType = item?.playType || order.playType;
+    return flatNums.some(n => isBingo18BetMatchCMS(n, wNumbers, effectivePlayType));
   }
 
   // Mặc định
@@ -951,6 +1028,7 @@ export default function OrderManagement() {
 
   const [resultFilter, setResultFilter] = useState<string>('all');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
+  const [gameTypeFilter, setGameTypeFilter] = useState<string>('all');
 
   const [minBet, setMinBet] = useState('');
   const [minWin, setMinWin] = useState('');
@@ -1024,7 +1102,8 @@ export default function OrderManagement() {
     pTypeFilter = playTypeFilter,
     ordIdFilter = orderIdFilter,
     numFilter = numberFilter,
-    dCodeFilter = drawCodeFilter
+    dCodeFilter = drawCodeFilter,
+    gTypeFilter = gameTypeFilter
   ) => {
     const reqSeq = ++fetchUserSummarySeqRef.current;
     const trimmed = (searchVal || '').trim();
@@ -1042,6 +1121,7 @@ export default function OrderManagement() {
       }
       if (resFilter && resFilter !== 'all') params.result = resFilter;
       if (provFilter && provFilter !== 'all') params.province = provFilter;
+      if (gTypeFilter && gTypeFilter !== 'all') params.gameType = gTypeFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
       if (pTypeFilter && String(pTypeFilter).trim()) params.playType = String(pTypeFilter).trim();
@@ -1113,7 +1193,8 @@ export default function OrderManagement() {
     pTypeFilter: string = playTypeFilter,
     ordIdFilter: string = orderIdFilter,
     numFilter: string = numberFilter,
-    dCodeFilter: string = drawCodeFilter
+    dCodeFilter: string = drawCodeFilter,
+    gTypeFilter: string = gameTypeFilter
   ) => {
     const reqSeq = ++fetchOrdersSeqRef.current;
     try {
@@ -1129,6 +1210,7 @@ export default function OrderManagement() {
       if (searchValue && String(searchValue).trim()) params.search = String(searchValue).trim();
       if (resFilter && resFilter !== 'all') params.result = resFilter;
       if (provFilter && provFilter !== 'all') params.province = provFilter;
+      if (gTypeFilter && gTypeFilter !== 'all') params.gameType = gTypeFilter;
       if (betMin) params.minBet = betMin;
       if (winMin) params.minWin = winMin;
       if (pTypeFilter && String(pTypeFilter).trim()) params.playType = String(pTypeFilter).trim();
@@ -1160,7 +1242,7 @@ export default function OrderManagement() {
 
   useEffect(() => {
     setCurrentPage(1);
-    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+    fetchOrders(1, pageSize, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
     fetchSummary(dateRange);
   }, [dateRange]);
 
@@ -1377,6 +1459,7 @@ export default function OrderManagement() {
       if ((searchText || '').trim()) params.search = searchText.trim();
       if (resultFilter && resultFilter !== 'all') params.result = resultFilter;
       if (provinceFilter && provinceFilter !== 'all') params.province = provinceFilter;
+      if (gameTypeFilter && gameTypeFilter !== 'all') params.gameType = gameTypeFilter;
       if (minBet) params.minBet = minBet;
       if (minWin) params.minWin = minWin;
       if ((playTypeFilter || '').trim()) params.playType = playTypeFilter.trim();
@@ -1517,6 +1600,9 @@ export default function OrderManagement() {
         const prov = getOrderProvinceName(o);
         if (prov !== provinceFilter) return false;
       }
+      if (!matchesOrderGameTypeFilter(o, gameTypeFilter)) {
+        return false;
+      }
       if (pTypeSearch) {
         const pt = (o.playType || '').toLowerCase();
         const hasItemPt = Array.isArray(o.items) && o.items.some((it: any) => (it?.playType || '').toLowerCase().includes(pTypeSearch));
@@ -1556,12 +1642,13 @@ export default function OrderManagement() {
       }
       return true;
     });
-  }, [orders, minBet, minWin, resultFilter, provinceFilter, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, drawMap]);
+  }, [orders, minBet, minWin, resultFilter, provinceFilter, gameTypeFilter, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, drawMap]);
 
   const applyOrderFilters = (overrides: {
     search?: string;
     result?: string;
     province?: string;
+    gameType?: string;
     minBet?: string;
     minWin?: string;
     playType?: string;
@@ -1573,6 +1660,7 @@ export default function OrderManagement() {
     const nextSearch = overrides.search !== undefined ? overrides.search : searchText;
     const nextResult = overrides.result !== undefined ? overrides.result : resultFilter;
     const nextProvince = overrides.province !== undefined ? overrides.province : provinceFilter;
+    const nextGameType = overrides.gameType !== undefined ? overrides.gameType : gameTypeFilter;
     const nextMinBet = overrides.minBet !== undefined ? overrides.minBet : minBet;
     const nextMinWin = overrides.minWin !== undefined ? overrides.minWin : minWin;
     const nextPlayType = overrides.playType !== undefined ? overrides.playType : playTypeFilter;
@@ -1594,7 +1682,8 @@ export default function OrderManagement() {
       nextPlayType,
       nextOrderId,
       nextNumber,
-      nextDrawCode
+      nextDrawCode,
+      nextGameType
     );
     if (nextSearch.trim()) {
       fetchUserSummary(
@@ -1607,7 +1696,8 @@ export default function OrderManagement() {
         nextPlayType,
         nextOrderId,
         nextNumber,
-        nextDrawCode
+        nextDrawCode,
+        nextGameType
       );
     }
   };
@@ -1623,11 +1713,17 @@ export default function OrderManagement() {
     applyOrderFilters({ province: nextVal });
   };
 
+  const handleGameTypeFilterChange = (val: string) => {
+    const nextVal = val || 'all';
+    setGameTypeFilter(nextVal);
+    applyOrderFilters({ gameType: nextVal });
+  };
+
   const handleSearch = (value: string) => {
     setSearchText(value);
     setCurrentPage(1);
-    fetchOrders(1, pageSize, value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
-    fetchUserSummary(value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+    fetchOrders(1, pageSize, value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
+    fetchUserSummary(value, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
   };
 
   const handleMinFilterApply = () => {
@@ -1643,12 +1739,13 @@ export default function OrderManagement() {
     setDrawCodeFilter('');
     setResultFilter('all');
     setProvinceFilter('all');
+    setGameTypeFilter('all');
     setSearchText('');
     setSearchedKeyword('');
     setUserSummaryData(null);
     setDateRange(null);
     setCurrentPage(1);
-    fetchOrders(1, pageSize, '', null, 'all', 'all', '', '', '', '', '', '');
+    fetchOrders(1, pageSize, '', null, 'all', 'all', '', '', '', '', '', '', 'all');
     fetchSummary(null);
   };
 
@@ -2310,6 +2407,45 @@ export default function OrderManagement() {
           </Space>
 
           <Space size="small">
+            <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Loại game:</span>
+            <Select
+              showSearch
+              allowClear
+              placeholder="Tất cả loại game"
+              style={{ minWidth: 185 }}
+              value={gameTypeFilter === 'all' ? undefined : gameTypeFilter}
+              onChange={handleGameTypeFilterChange}
+              filterOption={(input, option) =>
+                (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+              }
+              options={[
+                { label: 'Tất cả loại game', value: 'all' },
+                { label: 'KENO', value: 'keno' },
+                { label: 'BAO KENO', value: 'bao_keno' },
+                { label: 'KENO CL/LN', value: 'clln_keno' },
+                { label: 'POWER 6/55', value: 'power_655' },
+                { label: 'MEGA 6/45', value: 'mega_645' },
+                { label: 'MAX 3D / 3D+ / 3D Pro', value: 'max_3d' },
+                { label: 'MAX 4D', value: 'max_4d' },
+                { label: 'LOTTO 5/35', value: 'lotto_535' },
+                { label: 'LOTTO 5/70', value: 'lotto_570' },
+                { label: 'BINGO 18', value: 'bingo18' },
+                { label: 'ĐIỆN TOÁN 6x36', value: 'dientoan_636' },
+                { label: 'BAO 6x36', value: 'bao_636' },
+                { label: 'THẦN TÀI 4', value: 'than_tai_4' },
+                { label: 'ĐIỆN TOÁN 1*2*3', value: 'dientoan_123' },
+                { label: 'LÔ TÔ 2, 3, 5', value: 'loto_235' },
+                { label: 'LÔ TÔ 2, 3, 4 CẶP', value: 'loto_cap' },
+                { label: 'TRƯỢT LÔ TÔ (4-8-10)', value: 'truot_loto' },
+                { label: 'BAO LÔ TÔ 2 SỐ', value: 'bao_loto_2' },
+                { label: 'Xổ số Miền Bắc (MB / Lô đề MB)', value: 'MB' },
+                { label: 'Xổ số Miền Trung (MT / Lô đề MT)', value: 'MT' },
+                { label: 'Xổ số Miền Nam (MN / Lô đề MN)', value: 'MN' },
+              ]}
+            />
+          </Space>
+
+          <Space size="small">
             <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Tỉnh/Đài:</span>
             <Select
               showSearch
@@ -2328,7 +2464,7 @@ export default function OrderManagement() {
             />
           </Space>
 
-          {(resultFilter !== 'all' || provinceFilter !== 'all' || minBet || minWin || searchText || dateRange || playTypeFilter || orderIdFilter || numberFilter || drawCodeFilter) && (
+          {(resultFilter !== 'all' || provinceFilter !== 'all' || gameTypeFilter !== 'all' || minBet || minWin || searchText || dateRange || playTypeFilter || orderIdFilter || numberFilter || drawCodeFilter) && (
             <Button
               icon={<ReloadOutlined />}
               onClick={handleResetFilters}
@@ -2441,10 +2577,10 @@ export default function OrderManagement() {
               onChange={(dates) => {
                 setDateRange(dates as any);
                 setCurrentPage(1);
-                fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+                fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
                 fetchSummary(dates as any);
                 if (searchText.trim()) {
-                  fetchUserSummary(searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+                  fetchUserSummary(searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
                 }
               }}
               format="DD/MM/YYYY"
@@ -2596,7 +2732,7 @@ export default function OrderManagement() {
             setCurrentPage(page);
             setPageSize(size);
             if (isServerPaginated) {
-              fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+              fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
             }
           },
           showTotal: (totalCount, range) => (

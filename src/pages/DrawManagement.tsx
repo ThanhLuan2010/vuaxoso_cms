@@ -8,6 +8,234 @@ import { isDerived3MienGame } from '../utils/gameUtils';
 
 const { Title } = Typography;
 
+const MB_RESULT_FIELDS = [
+  'gdb', 'g1', 'g2_1', 'g2_2',
+  'g3_1', 'g3_2', 'g3_3', 'g3_4', 'g3_5', 'g3_6',
+  'g4_1', 'g4_2', 'g4_3', 'g4_4',
+  'g5_1', 'g5_2', 'g5_3', 'g5_4', 'g5_5', 'g5_6',
+  'g6_1', 'g6_2', 'g6_3',
+  'g7_1', 'g7_2', 'g7_3', 'g7_4',
+];
+
+const MN_MT_RESULT_FIELDS = [
+  'gdb', 'g1', 'g2',
+  'g3_1', 'g3_2',
+  'g4_1', 'g4_2', 'g4_3', 'g4_4', 'g4_5', 'g4_6', 'g4_7',
+  'g5', 'g6_1', 'g6_2', 'g6_3', 'g7', 'g8',
+];
+
+const MAX4D_RESULT_FIELDS = ['m4d_nhat', 'm4d_nhi_1', 'm4d_nhi_2', 'm4d_ba_1', 'm4d_ba_2', 'm4d_ba_3'];
+
+const MAX3D_RESULT_FIELDS = [
+  'm3d_db_1', 'm3d_db_2',
+  'm3d_nhat_1', 'm3d_nhat_2', 'm3d_nhat_3', 'm3d_nhat_4',
+  'm3d_nhi_1', 'm3d_nhi_2', 'm3d_nhi_3', 'm3d_nhi_4', 'm3d_nhi_5', 'm3d_nhi_6',
+  'm3d_ba_1', 'm3d_ba_2', 'm3d_ba_3', 'm3d_ba_4', 'm3d_ba_5', 'm3d_ba_6', 'm3d_ba_7', 'm3d_ba_8',
+];
+
+const THANTAI4_RESULT_FIELDS = ['tt_1', 'tt_2', 'tt_3', 'tt_4'];
+const DT123_RESULT_FIELDS = ['dt123_1', 'dt123_2', 'dt123_3'];
+
+const validateCommaIntegerList = (
+  raw: string,
+  expectedCount: number,
+  minVal: number,
+  maxVal: number,
+  label: string
+): { error: string | null; values: number[] } => {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    return { error: `Vui lòng nhập ${label}`, values: [] };
+  }
+  const parts = trimmed.split(',').map((s) => s.trim());
+  if (parts.some((p) => p === '')) {
+    return { error: 'Sai định dạng: dư dấu phẩy hoặc thiếu số giữa các dấu phẩy', values: [] };
+  }
+  if (parts.some((p) => !/^\d{1,2}$/.test(p))) {
+    return { error: 'Các số chỉ gồm 1–2 chữ số và bắt buộc cách nhau bằng dấu phẩy (,)', values: [] };
+  }
+  const nums = parts.map((p) => parseInt(p, 10));
+  const outOfRange = nums.find((n) => n < minVal || n > maxVal);
+  if (outOfRange !== undefined) {
+    return {
+      error: `Số ${outOfRange} không hợp lệ (chỉ trong khoảng ${String(minVal).padStart(2, '0')}–${maxVal})`,
+      values: [],
+    };
+  }
+  if (nums.length !== expectedCount) {
+    return { error: `Cần nhập đủ đúng ${expectedCount} số (hiện có ${nums.length} số)`, values: [] };
+  }
+  if (new Set(nums).size !== nums.length) {
+    return { error: 'Các số không được trùng nhau', values: [] };
+  }
+  return { error: null, values: nums };
+};
+
+const validateSingleBoundedNumber = (
+  raw: string,
+  minVal: number,
+  maxVal: number,
+  label: string
+): { error: string | null; value: number | null } => {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    return { error: `Vui lòng nhập ${label}`, value: null };
+  }
+  if (!/^\d{1,2}$/.test(trimmed)) {
+    return { error: `${label} phải là số từ ${String(minVal).padStart(2, '0')}–${maxVal}`, value: null };
+  }
+  const val = parseInt(trimmed, 10);
+  if (val < minVal || val > maxVal) {
+    return { error: `${label} phải nằm trong khoảng ${String(minVal).padStart(2, '0')}–${maxVal}`, value: null };
+  }
+  return { error: null, value: val };
+};
+
+const validateGameTextResult = (
+  gameCode: string,
+  mainInput: string,
+  specialInput?: string
+): { mainError: string | null; specialError: string | null } => {
+  const code = (gameCode || '').toLowerCase();
+  const rawMain = String(mainInput || '').trim();
+
+  if (code.includes('keno')) {
+    return {
+      mainError: validateCommaIntegerList(rawMain, 20, 1, 80, '20 số Keno (01–80)').error,
+      specialError: null,
+    };
+  }
+  if (code === 'mega_645') {
+    return {
+      mainError: validateCommaIntegerList(rawMain, 6, 1, 45, '6 số Mega 6/45 (01–45)').error,
+      specialError: null,
+    };
+  }
+  if (code.includes('636') || code === 'dientoan_636' || code === 'bao_636') {
+    return {
+      mainError: validateCommaIntegerList(rawMain, 6, 1, 36, '6 số Điện toán 6x36 (01–36)').error,
+      specialError: null,
+    };
+  }
+  if (code === 'power_655') {
+    const mainRes = validateCommaIntegerList(rawMain, 6, 1, 55, '6 số chính Power 6/55 (01–55)');
+    const spRes = validateSingleBoundedNumber(specialInput || '', 1, 55, 'Số đặc biệt');
+    let spErr = spRes.error;
+    if (!mainRes.error && !spErr && spRes.value !== null && mainRes.values.includes(spRes.value)) {
+      spErr = 'Số đặc biệt không được trùng với 6 số chính';
+    }
+    return { mainError: mainRes.error, specialError: spErr };
+  }
+  if (code === 'lotto_535') {
+    const mainRes = validateCommaIntegerList(rawMain, 5, 1, 35, '5 số chính Lotto 5/35 (01–35)');
+    const spRes = validateSingleBoundedNumber(specialInput || '', 1, 12, 'Số đặc biệt');
+    return { mainError: mainRes.error, specialError: spRes.error };
+  }
+  if (code === 'lotto_570') {
+    const mainRes = validateCommaIntegerList(rawMain, 5, 1, 70, '5 số chính Lotto 5/70 (01–70)');
+    const spRes = validateSingleBoundedNumber(specialInput || '', 1, 25, 'Số đặc biệt');
+    return { mainError: mainRes.error, specialError: spRes.error };
+  }
+  if (code === 'bingo18' || code === 'bingo_18') {
+    if (!rawMain) {
+      return { mainError: 'Vui lòng nhập 3 số xí ngầu (1–6)', specialError: null };
+    }
+    if (/^[1-6]{3}$/.test(rawMain)) {
+      return { mainError: null, specialError: null };
+    }
+    const parts = rawMain.split(',').map((s) => s.trim());
+    if (parts.length === 3 && parts.every((p) => /^[1-6]$/.test(p))) {
+      return { mainError: null, specialError: null };
+    }
+    return { mainError: 'Cần đúng 3 số từ 1–6 (VD: 2, 4, 6 hoặc 246)', specialError: null };
+  }
+  if (code === 'than_tai_4') {
+    if (!rawMain) {
+      return { mainError: 'Vui lòng nhập 4 chữ số Thần Tài (0–9)', specialError: null };
+    }
+    if (/^\d{4}$/.test(rawMain)) {
+      return { mainError: null, specialError: null };
+    }
+    const parts = rawMain.split(',').map((s) => s.trim());
+    if (parts.length === 4 && parts.every((p) => /^\d$/.test(p))) {
+      return { mainError: null, specialError: null };
+    }
+    return { mainError: 'Cần đúng 4 chữ số 0–9 (VD: 8, 2, 9, 4 hoặc 8294)', specialError: null };
+  }
+  if (code === 'dientoan_123') {
+    if (!rawMain) {
+      return { mainError: 'Vui lòng nhập 3 bộ số Điện toán 1*2*3', specialError: null };
+    }
+    const parts = rawMain.split(',').map((s) => s.trim());
+    if (
+      parts.length === 3 &&
+      /^\d{1}$/.test(parts[0]) &&
+      /^\d{2}$/.test(parts[1]) &&
+      /^\d{3}$/.test(parts[2])
+    ) {
+      return { mainError: null, specialError: null };
+    }
+    return {
+      mainError: 'Nhập 3 bộ cách nhau dấu phẩy: 1 số, 2 số, 3 số (VD: 5, 23, 814)',
+      specialError: null,
+    };
+  }
+  if (code === 'max_4d') {
+    if (!rawMain) return { mainError: 'Vui lòng nhập 6 bộ số Max 4D', specialError: null };
+    const parts = rawMain.split(',').map((s) => s.trim());
+    if (parts.length === 6 && parts.every((p) => /^\d{4}$/.test(p))) {
+      return { mainError: null, specialError: null };
+    }
+    return { mainError: 'Cần 6 bộ 4 chữ số cách nhau dấu phẩy (VD: 1234, 5678...)', specialError: null };
+  }
+  if (code === 'max_3d' || code === 'max_3d_pro' || code === 'max_3d_plus') {
+    if (!rawMain) return { mainError: 'Vui lòng nhập 20 bộ số Max 3D', specialError: null };
+    const parts = rawMain.split(',').map((s) => s.trim());
+    if (parts.length === 20 && parts.every((p) => /^\d{3}$/.test(p))) {
+      return { mainError: null, specialError: null };
+    }
+    return { mainError: 'Cần đúng 20 bộ 3 chữ số cách nhau dấu phẩy', specialError: null };
+  }
+
+  if (!rawMain) {
+    return { mainError: 'Vui lòng nhập kết quả xổ số', specialError: null };
+  }
+  const parts = rawMain.split(',').map((s) => s.trim());
+  if (parts.some((p) => !/^\d+$/.test(p))) {
+    return { mainError: 'Các số phải chỉ gồm chữ số và cách nhau bằng dấu phẩy (,)', specialError: null };
+  }
+  return { mainError: null, specialError: null };
+};
+
+const buildExactDigitRules = (
+  len: number,
+  formInstance: any,
+  allResultFieldNames: string[],
+  alwaysRequired: boolean
+) => [
+  {
+    validator: (_: any, value: any) => {
+      const trimmed = String(value ?? '').trim();
+      if (!trimmed) {
+        if (alwaysRequired) {
+          return Promise.reject(new Error(`Cần ${len} số`));
+        }
+        const allVals = formInstance.getFieldsValue(true);
+        const isCompleted = allVals?.status === 'completed';
+        const hasOther = allResultFieldNames.some((n) => String(allVals?.[n] ?? '').trim() !== '');
+        if (isCompleted || hasOther) {
+          return Promise.reject(new Error(`Cần ${len} số`));
+        }
+        return Promise.resolve();
+      }
+      if (!new RegExp(`^\\d{${len}}$`).test(trimmed)) {
+        return Promise.reject(new Error(`Đúng ${len} số`));
+      }
+      return Promise.resolve();
+    },
+  },
+];
+
 export default function DrawManagement() {
   const [draws, setDraws] = useState<any[]>([]);
   const [games, setGames] = useState<any[]>([]);
@@ -16,6 +244,7 @@ export default function DrawManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [filterGameType, setFilterGameType] = useState<string>('all');
   const [filterGameId, setFilterGameId] = useState<string | null>(null);
   const [filterProvinceId, setFilterProvinceId] = useState<string | null>('all');
   const [filterDate, setFilterDate] = useState<dayjs.Dayjs | null>(null);
@@ -41,6 +270,15 @@ export default function DrawManagement() {
   const [editingDrawId, setEditingDrawId] = useState<string | null>(null);
   const [winningNumbersInput, setWinningNumbersInput] = useState('');
   const [specialNumberInput, setSpecialNumberInput] = useState('');
+  const [inlineResultError, setInlineResultError] = useState<string | null>(null);
+  const [inlineSpecialError, setInlineSpecialError] = useState<string | null>(null);
+
+  const validateInlineInputs = (gameCode: string, mainVal: string, specialVal: string) => {
+    const { mainError, specialError } = validateGameTextResult(gameCode, mainVal, specialVal);
+    setInlineResultError(mainError);
+    setInlineSpecialError(specialError);
+    return !mainError && !specialError;
+  };
 
   const [isKienThietModalOpen, setIsKienThietModalOpen] = useState(false);
   const [currentKienThietDraw, setCurrentKienThietDraw] = useState<any>(null);
@@ -64,12 +302,18 @@ export default function DrawManagement() {
       list.push({
         _id: dt123FromDraw?._id || 'dientoan_123',
         code: 'dientoan_123',
-        name: 'ĐIỆN TOÁN 1*2*3'
+        name: 'ĐIỆN TOÁN 1*2*3',
+        type: dt123FromDraw?.type || 'dientoan'
       });
     }
 
     return list;
   }, [games, draws]);
+
+  const filteredPlayableGames = useMemo(() => {
+    if (!filterGameType || filterGameType === 'all') return playableGames;
+    return playableGames.filter(g => g.type === filterGameType);
+  }, [playableGames, filterGameType]);
 
   const [showRedundantDraws, setShowRedundantDraws] = useState(false);
   const [cleaningRedundant, setCleaningRedundant] = useState(false);
@@ -100,6 +344,7 @@ export default function DrawManagement() {
         page,
         limit: 10,
       };
+      if (filterGameType && filterGameType !== 'all') params.gameType = filterGameType;
       if (filterGameId) params.gameId = filterGameId;
       if (filterProvinceId && filterProvinceId !== 'all') params.provinceId = filterProvinceId;
       if (filterDate) params.date = filterDate.format('YYYY-MM-DD');
@@ -130,7 +375,7 @@ export default function DrawManagement() {
 
   useEffect(() => {
     fetchData();
-  }, [page, filterGameId, filterProvinceId, filterDate, filterStatus]);
+  }, [page, filterGameType, filterGameId, filterProvinceId, filterDate, filterStatus]);
 
   const handleCreateDraw = async (values: any) => {
     try {
@@ -248,6 +493,7 @@ export default function DrawManagement() {
       formVals.lotto_special = special;
     }
 
+    editForm.resetFields();
     editForm.setFieldsValue(formVals);
     setIsEditModalOpen(true);
   };
@@ -450,6 +696,7 @@ export default function DrawManagement() {
         g6_1: randDigits(3), g6_2: randDigits(3), g6_3: randDigits(3),
         g7_1: randDigits(2), g7_2: randDigits(2), g7_3: randDigits(2), g7_4: randDigits(2),
       });
+      editForm.validateFields(MB_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động điền ngẫu nhiên các giải Miền Bắc!');
       return;
     }
@@ -471,6 +718,7 @@ export default function DrawManagement() {
         m4d_ba_3: ba3,
         winningNumbers: `${nhat}, ${nhi1}, ${nhi2}, ${ba1}, ${ba2}, ${ba3}`
       });
+      editForm.validateFields(MAX4D_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động sinh 6 bộ số (4 chữ số: 0000-9999) cho Max 4D!');
       return;
     }
@@ -501,6 +749,7 @@ export default function DrawManagement() {
       }
       vals.winningNumbers = all.join(', ');
       editForm.setFieldsValue(vals);
+      editForm.validateFields(MAX3D_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động sinh ngẫu nhiên 20 bộ số (3 chữ số) cho Max 3D!');
       return;
     }
@@ -517,6 +766,7 @@ export default function DrawManagement() {
         tt_4: d4,
         winningNumbers: `${d1}, ${d2}, ${d3}, ${d4}`
       });
+      editForm.validateFields(THANTAI4_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động sinh 4 chữ số Thần Tài 4!');
       return;
     }
@@ -531,6 +781,7 @@ export default function DrawManagement() {
         dt123_3: b3,
         winningNumbers: `${b1}, ${b2}, ${b3}`
       });
+      editForm.validateFields(DT123_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động sinh 3 bộ số Điện toán 1*2*3!');
       return;
     }
@@ -557,6 +808,7 @@ export default function DrawManagement() {
         lotto_special: sp,
         winningNumbers: `${sortedMains.join(', ')} | ${sp}`
       });
+      editForm.validateFields(['lotto_mains', 'lotto_special']).catch(() => {});
       message.success('Đã tự động sinh 5 số chính + 1 số đặc biệt (Lotto 5/35)!');
       return;
     }
@@ -573,6 +825,7 @@ export default function DrawManagement() {
         lotto_special: sp,
         winningNumbers: `${sortedMains.join(', ')} | ${sp}`
       });
+      editForm.validateFields(['lotto_mains', 'lotto_special']).catch(() => {});
       message.success('Đã tự động sinh 5 số chính + 1 số đặc biệt (Lotto 5/70)!');
       return;
     }
@@ -592,6 +845,7 @@ export default function DrawManagement() {
         lotto_special: sp,
         winningNumbers: `${sortedMains.join(', ')} | ${sp}`
       });
+      editForm.validateFields(['lotto_mains', 'lotto_special']).catch(() => {});
       message.success('Đã tự động sinh 6 số chính + 1 số đặc biệt (Power 6/55)!');
       return;
     }
@@ -615,6 +869,7 @@ export default function DrawManagement() {
         g7: randDigits(3),
         g8: randDigits(2),
       });
+      editForm.validateFields(MN_MT_RESULT_FIELDS).catch(() => {});
       message.success('Đã tự động điền ngẫu nhiên các giải!');
       return;
     }
@@ -662,6 +917,7 @@ export default function DrawManagement() {
       editForm.setFieldsValue({
         winningNumbers: dice.join(', ')
       });
+      editForm.validateFields(['winningNumbers']).catch(() => {});
       message.success('Đã tự động sinh ngẫu nhiên 3 số xí ngầu!');
       return;
     }
@@ -675,6 +931,7 @@ export default function DrawManagement() {
     editForm.setFieldsValue({
       winningNumbers: sortedNums.join(', ')
     });
+    editForm.validateFields(['winningNumbers']).catch(() => {});
     message.success(`Đã tự động sinh ngẫu nhiên ${reqCount} số kết quả!`);
   };
 
@@ -683,6 +940,24 @@ export default function DrawManagement() {
     let maxNum = 45;
     let reqCount = 6;
     const gCode = (game?.code || '').toLowerCase();
+    setInlineResultError(null);
+    setInlineSpecialError(null);
+
+    if (gCode === 'than_tai_4') {
+      const digits = Array.from({ length: 4 }, () => Math.floor(Math.random() * 10).toString());
+      setWinningNumbersInput(digits.join(', '));
+      message.success('Đã tự động sinh 4 chữ số Thần Tài 4!');
+      return;
+    }
+
+    if (gCode === 'dientoan_123') {
+      const b1 = Math.floor(Math.random() * 10).toString();
+      const b2 = Math.floor(Math.random() * 100).toString().padStart(2, '0');
+      const b3 = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+      setWinningNumbersInput(`${b1}, ${b2}, ${b3}`);
+      message.success('Đã tự động sinh 3 bộ số Điện toán 1*2*3!');
+      return;
+    }
 
     if (gCode === 'lotto_535') {
       const mains = new Set<string>();
@@ -774,9 +1049,13 @@ export default function DrawManagement() {
   };
 
   const handleSaveResult = async (id: string, record?: any) => {
+    const gCode = (record?.game?.code || '').toLowerCase();
+    if (!validateInlineInputs(gCode, winningNumbersInput, specialNumberInput)) {
+      message.error('Kết quả nhập chưa đúng định dạng, vui lòng kiểm tra lại');
+      return;
+    }
     try {
       setSavingResultId(id);
-      const gCode = (record?.game?.code || '').toLowerCase();
       let numbers: string[] = [];
 
       if (gCode === 'lotto_535' || gCode === 'lotto_570' || gCode === 'power_655') {
@@ -934,6 +1213,7 @@ export default function DrawManagement() {
       g6_1: nums[20], g6_2: nums[21], g6_3: nums[22],
       g7_1: nums[23], g7_2: nums[24], g7_3: nums[25], g7_4: nums[26],
     });
+    ktForm.validateFields(MB_RESULT_FIELDS).catch(() => {});
     message.success(`Đã sao chép 27 kết quả từ Xổ số Miền Bắc (Kỳ ${mbDraw.drawCode})!`);
   };
 
@@ -958,6 +1238,7 @@ export default function DrawManagement() {
         g6_1: randDigits(3), g6_2: randDigits(3), g6_3: randDigits(3),
         g7_1: randDigits(2), g7_2: randDigits(2), g7_3: randDigits(2), g7_4: randDigits(2),
       });
+      ktForm.validateFields(MB_RESULT_FIELDS).catch(() => {});
     } else {
       ktForm.setFieldsValue({
         gdb: randDigits(6),
@@ -971,6 +1252,7 @@ export default function DrawManagement() {
         g7: randDigits(3),
         g8: randDigits(2),
       });
+      ktForm.validateFields(MN_MT_RESULT_FIELDS).catch(() => {});
     }
     message.success('Đã tự động điền ngẫu nhiên kết quả các giải!');
   };
@@ -1202,29 +1484,49 @@ export default function DrawManagement() {
                 <div style={{ display: 'flex', gap: 6, width: '100%' }}>
                   <Input
                     style={{ flex: 1 }}
+                    status={inlineResultError ? 'error' : undefined}
                     placeholder={gCode === 'power_655' ? "6 số chính (01-55)" : gCode === 'lotto_570' ? "5 số chính (01-70)" : "5 số chính (01-35)"}
                     value={winningNumbersInput}
-                    onChange={(e) => setWinningNumbersInput(e.target.value)}
+                    onChange={(e) => {
+                      setWinningNumbersInput(e.target.value);
+                      if (inlineResultError) setInlineResultError(null);
+                    }}
+                    onBlur={() => validateInlineInputs(gCode, winningNumbersInput, specialNumberInput)}
                   />
                   <Input
-                    style={{ width: 65, textAlign: 'center', fontWeight: 'bold', color: '#dc2626', borderColor: '#f87171' }}
+                    style={{ width: 65, textAlign: 'center', fontWeight: 'bold', color: '#dc2626', borderColor: inlineSpecialError ? '#ff4d4f' : '#f87171' }}
+                    status={inlineSpecialError ? 'error' : undefined}
                     placeholder="★ ĐB"
                     maxLength={2}
                     value={specialNumberInput}
-                    onChange={(e) => setSpecialNumberInput(e.target.value)}
+                    onChange={(e) => {
+                      setSpecialNumberInput(e.target.value);
+                      if (inlineSpecialError) setInlineSpecialError(null);
+                    }}
+                    onBlur={() => validateInlineInputs(gCode, winningNumbersInput, specialNumberInput)}
                   />
                 </div>
               ) : (
                 <Input
+                  status={inlineResultError ? 'error' : undefined}
                   placeholder={gCode === 'than_tai_4' ? 'VD: 8, 2, 9, 4 hoặc 8294' : gCode === 'dientoan_123' ? 'VD: 5, 23, 814 (3 bộ số)' : (gCode === 'max_3d' || gCode === 'max_3d_pro') ? 'VD: 123, 456, 789... (đủ 20 bộ 3 số)' : gCode === 'max_4d' ? 'VD: 1234, 5678, 9012, 3456, 7890, 1122 (6 bộ 4 số)' : 'VD: 02, 15, 30...'}
                   value={winningNumbersInput}
-                  onChange={(e) => setWinningNumbersInput(e.target.value)}
+                  onChange={(e) => {
+                    setWinningNumbersInput(e.target.value);
+                    if (inlineResultError) setInlineResultError(null);
+                  }}
+                  onBlur={() => validateInlineInputs(gCode, winningNumbersInput, specialNumberInput)}
                 />
+              )}
+              {(inlineResultError || inlineSpecialError) && (
+                <div style={{ color: '#ff4d4f', fontSize: 12, lineHeight: 1.35 }}>
+                  {inlineResultError || inlineSpecialError}
+                </div>
               )}
               <Space>
                 <Button size="small" icon={<SyncOutlined />} onClick={() => handleRandomize(record.game)} disabled={savingResultId === record._id}>Random</Button>
                 <Button size="small" type="primary" icon={<SaveOutlined />} onClick={() => handleSaveResult(record._id, record)} loading={savingResultId === record._id} disabled={savingResultId === record._id}>Lưu</Button>
-                <Button size="small" type="text" onClick={() => { setEditingDrawId(null); setSpecialNumberInput(''); }} disabled={savingResultId === record._id}>Hủy</Button>
+                <Button size="small" type="text" onClick={() => { setEditingDrawId(null); setSpecialNumberInput(''); setInlineResultError(null); setInlineSpecialError(null); }} disabled={savingResultId === record._id}>Hủy</Button>
               </Space>
             </Space>
           );
@@ -1244,6 +1546,8 @@ export default function DrawManagement() {
                 handleOpenEdit(record);
               } else {
                 setEditingDrawId(record._id);
+                setInlineResultError(null);
+                setInlineSpecialError(null);
                 const gCode = (record.game?.code || '').toLowerCase();
                 if (gCode === 'lotto_535' || gCode === 'lotto_570' || gCode === 'power_655') {
                   const isPower = gCode === 'power_655';
@@ -1312,6 +1616,10 @@ export default function DrawManagement() {
       const isRedundant = isDerived3MienGame(d.game, games);
       if (!showRedundantDraws && isRedundant) return false;
       if (showRedundantDraws && !isRedundant) return false;
+      if (filterGameType && filterGameType !== 'all') {
+        const dGameObj = typeof d.game === 'object' ? d.game : games.find(g => g._id === d.game);
+        if (dGameObj?.type && dGameObj.type !== filterGameType) return false;
+      }
       if (filterGameId) {
         const dGameId = typeof d.game === 'object' ? d.game?._id : d.game;
         const dGameCode = typeof d.game === 'object' ? d.game?.code : undefined;
@@ -1329,7 +1637,7 @@ export default function DrawManagement() {
       }
       return true;
     });
-}, [draws, games, showRedundantDraws, filterGameId, filterStatus, filterProvinceId, filterDate, searchCode]);
+}, [draws, games, showRedundantDraws, filterGameType, filterGameId, filterStatus, filterProvinceId, filterDate, searchCode]);
 
 return (
   <div className="cms-page-container">
@@ -1423,10 +1731,38 @@ return (
       </Space>
 
       <Space size="small">
+        <span style={{ fontWeight: 500, fontSize: 13 }}>Loại game:</span>
+        <Select
+          placeholder="Tất cả loại game"
+          style={{ width: 150 }}
+          value={filterGameType}
+          onChange={(val) => {
+            const nextType = val || 'all';
+            setFilterGameType(nextType);
+            if (nextType !== 'all' && filterGameId) {
+              const selectedGame = playableGames.find(g => g._id === filterGameId || g.code === filterGameId);
+              if (selectedGame && selectedGame.type && selectedGame.type !== nextType) {
+                setFilterGameId(null);
+              }
+            }
+            setPage(1);
+          }}
+          options={[
+            { label: 'Tất cả loại game', value: 'all' },
+            { label: 'VIETLOTT', value: 'vietlott' },
+            { label: 'ĐIỆN TOÁN', value: 'dientoan' },
+            { label: 'KIẾN THIẾT', value: 'kienthiet' },
+          ]}
+        />
+      </Space>
+
+      <Space size="small">
         <span style={{ fontWeight: 500, fontSize: 13 }}>Game:</span>
         <Select
           placeholder="Tất cả game"
           style={{ width: 170 }}
+          showSearch
+          optionFilterProp="children"
           allowClear
           value={filterGameId || undefined}
           onChange={(val) => {
@@ -1435,7 +1771,7 @@ return (
           }}
         >
             {
-              playableGames.map(g => (
+              filteredPlayableGames.map(g => (
                 <Select.Option key={g._id} value={g._id}>{g.name}</Select.Option>
               ))
             }
@@ -1482,11 +1818,12 @@ return (
         />
       </Space>
 
-      {(searchCode || filterGameId || (filterProvinceId && filterProvinceId !== 'all') || filterDate || filterStatus !== 'all') && (
+      {(searchCode || filterGameType !== 'all' || filterGameId || (filterProvinceId && filterProvinceId !== 'all') || filterDate || filterStatus !== 'all') && (
         <Button
           icon={<ReloadOutlined />}
           onClick={() => {
             setSearchCode('');
+            setFilterGameType('all');
             setFilterGameId(null);
             setFilterProvinceId('all');
             setFilterDate(null);
@@ -1640,6 +1977,7 @@ return (
       <Form
         form={ktForm}
         layout="vertical"
+        validateTrigger={['onBlur', 'onSubmit']}
         onFinish={handleSaveKienThietResult}
       >
         {!currentKienThietDraw?.provinceId && ['MT', 'MN'].includes(currentKienThietDraw?.game?.code) && (
@@ -1659,68 +1997,92 @@ return (
         {(currentKienThietDraw?.game?.code === 'MB' || ['loto_235', 'loto_cap', 'bao_loto_2', 'truot_loto'].includes(currentKienThietDraw?.game?.code)) ? (
           <>
             <Title level={5}>Đặc biệt</Title>
-            <Form.Item name="gdb"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
+            <Form.Item name="gdb" rules={buildExactDigitRules(5, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
 
             <Title level={5}>Giải Nhất</Title>
-            <Form.Item name="g1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
+            <Form.Item name="g1" rules={buildExactDigitRules(5, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
 
             <Title level={5}>Giải Nhì</Title>
-            <Space wrap><Form.Item name="g2_1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item><Form.Item name="g2_2"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item></Space>
+            <Space wrap align="start">
+              <Form.Item name="g2_1" rules={buildExactDigitRules(5, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item>
+              <Form.Item name="g2_2" rules={buildExactDigitRules(5, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item>
+            </Space>
 
             <Title level={5}>Giải Ba</Title>
-            <Space wrap>
-              <Form.Item name="g3_1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g3_2"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g3_3"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
-              <Form.Item name="g3_4"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g3_5"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g3_6"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
+            <Space wrap align="start">
+              {['g3_1', 'g3_2', 'g3_3', 'g3_4', 'g3_5', 'g3_6'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(5, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
+              ))}
             </Space>
 
             <Title level={5}>Giải Tư</Title>
-            <Space wrap>
-              <Form.Item name="g4_1"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_2"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_3"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_4"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
+            <Space wrap align="start">
+              {['g4_1', 'g4_2', 'g4_3', 'g4_4'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(4, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
+              ))}
             </Space>
 
             <Title level={5}>Giải Năm</Title>
-            <Space wrap>
-              <Form.Item name="g5_1"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g5_2"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g5_3"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
-              <Form.Item name="g5_4"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g5_5"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g5_6"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
+            <Space wrap align="start">
+              {['g5_1', 'g5_2', 'g5_3', 'g5_4', 'g5_5', 'g5_6'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(4, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
+              ))}
             </Space>
 
             <Title level={5}>Giải Sáu</Title>
-            <Space wrap><Form.Item name="g6_1"><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item><Form.Item name="g6_2"><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item><Form.Item name="g6_3"><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item></Space>
+            <Space wrap align="start">
+              {['g6_1', 'g6_2', 'g6_3'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(3, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item>
+              ))}
+            </Space>
 
             <Title level={5}>Giải Bảy</Title>
-            <Space wrap><Form.Item name="g7_1"><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item><Form.Item name="g7_2"><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item><Form.Item name="g7_3"><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item><Form.Item name="g7_4"><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item></Space>
+            <Space wrap align="start">
+              {['g7_1', 'g7_2', 'g7_3', 'g7_4'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(2, ktForm, MB_RESULT_FIELDS, true)}><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item>
+              ))}
+            </Space>
           </>
         ) : (
           <>
             <Title level={5}>Giải Tám</Title>
-            <Form.Item name="g8"><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item>
+            <Form.Item name="g8" rules={buildExactDigitRules(2, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="2 chữ số" maxLength={2} style={{ width: 100 }} /></Form.Item>
 
             <Title level={5}>Giải Bảy</Title>
-            <Form.Item name="g7"><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item>
+            <Form.Item name="g7" rules={buildExactDigitRules(3, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="3 chữ số" maxLength={3} style={{ width: 100 }} /></Form.Item>
 
             <Title level={5}>Giải Sáu</Title>
-            <Space wrap><Form.Item name="g6_1"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g6_2"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item><Form.Item name="g6_3"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item></Space>
+            <Space wrap align="start">
+              {['g6_1', 'g6_2', 'g6_3'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(4, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="4 chữ số" maxLength={4} style={{ width: 100 }} /></Form.Item>
+              ))}
+            </Space>
 
             <Title level={5}>Giải Năm</Title>
-            <Form.Item name="g5"><Input placeholder="4 chữ số" maxLength={4} style={{ width: 120 }} /></Form.Item>
+            <Form.Item name="g5" rules={buildExactDigitRules(4, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="4 chữ số" maxLength={4} style={{ width: 120 }} /></Form.Item>
 
             <Title level={5}>Giải Tư</Title>
-            <Space wrap>
-              <Form.Item name="g4_1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_2"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_3"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_4"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
-              <Form.Item name="g4_5"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_6"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item><Form.Item name="g4_7"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
+            <Space wrap align="start">
+              {['g4_1', 'g4_2', 'g4_3', 'g4_4', 'g4_5', 'g4_6', 'g4_7'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(5, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 100 }} /></Form.Item>
+              ))}
             </Space>
 
             <Title level={5}>Giải Ba</Title>
-            <Space wrap><Form.Item name="g3_1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item><Form.Item name="g3_2"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item></Space>
+            <Space wrap align="start">
+              {['g3_1', 'g3_2'].map(f => (
+                <Form.Item key={f} name={f} rules={buildExactDigitRules(5, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 120 }} /></Form.Item>
+              ))}
+            </Space>
 
             <Title level={5}>Giải Nhì</Title>
-            <Form.Item name="g2"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
+            <Form.Item name="g2" rules={buildExactDigitRules(5, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
 
             <Title level={5}>Giải Nhất</Title>
-            <Form.Item name="g1"><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
+            <Form.Item name="g1" rules={buildExactDigitRules(5, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="5 chữ số" maxLength={5} style={{ width: 150 }} /></Form.Item>
 
             <Title level={5}>Đặc biệt</Title>
-            <Form.Item name="gdb"><Input placeholder="6 chữ số" maxLength={6} style={{ width: 150 }} /></Form.Item>
+            <Form.Item name="gdb" rules={buildExactDigitRules(6, ktForm, MN_MT_RESULT_FIELDS, true)}><Input placeholder="6 chữ số" maxLength={6} style={{ width: 150 }} /></Form.Item>
           </>
         )}
 
@@ -1747,6 +2109,7 @@ return (
       <Form
         form={editForm}
         layout="vertical"
+        validateTrigger={['onBlur', 'onSubmit']}
         onFinish={handleSaveEdit}
       >
         <Form.Item
@@ -1821,122 +2184,111 @@ return (
 
             {(editingDraw?.game?.code === 'MB' || ['loto_235', 'loto_cap', 'bao_loto_2', 'truot_loto'].includes(editingDraw?.game?.code)) ? (
               <>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85, color: '#dc2626' }}>Đặc biệt:</span>
-                  <Form.Item name="gdb" noStyle><Input placeholder="5 chữ số" maxLength={5} style={{ width: 140 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5, color: '#dc2626' }}>Đặc biệt:</span>
+                  <Form.Item name="gdb" style={{ marginBottom: 0, width: 140 }} rules={buildExactDigitRules(5, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="5 chữ số" maxLength={5} /></Form.Item>
                 </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Nhất:</span>
-                  <Form.Item name="g1" noStyle><Input placeholder="5 chữ số" maxLength={5} style={{ width: 140 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Nhất:</span>
+                  <Form.Item name="g1" style={{ marginBottom: 0, width: 140 }} rules={buildExactDigitRules(5, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="5 chữ số" maxLength={5} /></Form.Item>
                 </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Nhì:</span>
-                  <Space wrap>
-                    <Form.Item name="g2_1" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 110 }} /></Form.Item>
-                    <Form.Item name="g2_2" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 110 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Nhì:</span>
+                  <Space wrap align="start">
+                    <Form.Item name="g2_1" style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(5, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="5 số" maxLength={5} /></Form.Item>
+                    <Form.Item name="g2_2" style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(5, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="5 số" maxLength={5} /></Form.Item>
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Ba:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g3_1" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g3_2" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g3_3" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g3_4" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g3_5" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g3_6" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Ba:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g3_1', 'g3_2', 'g3_3', 'g3_4', 'g3_5', 'g3_6'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(5, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="5 số" maxLength={5} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Tư:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g4_1" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_2" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_3" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_4" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Tư:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g4_1', 'g4_2', 'g4_3', 'g4_4'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(4, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="4 số" maxLength={4} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Năm:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g5_1" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g5_2" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g5_3" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g5_4" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g5_5" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g5_6" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Năm:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g5_1', 'g5_2', 'g5_3', 'g5_4', 'g5_5', 'g5_6'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(4, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="4 số" maxLength={4} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Sáu:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g6_1" noStyle><Input placeholder="3 số" maxLength={3} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g6_2" noStyle><Input placeholder="3 số" maxLength={3} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g6_3" noStyle><Input placeholder="3 số" maxLength={3} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Sáu:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g6_1', 'g6_2', 'g6_3'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(3, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="3 số" maxLength={3} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Bảy:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g7_1" noStyle><Input placeholder="2 số" maxLength={2} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g7_2" noStyle><Input placeholder="2 số" maxLength={2} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g7_3" noStyle><Input placeholder="2 số" maxLength={2} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g7_4" noStyle><Input placeholder="2 số" maxLength={2} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Bảy:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g7_1', 'g7_2', 'g7_3', 'g7_4'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(2, editForm, MB_RESULT_FIELDS, false)}><Input placeholder="2 số" maxLength={2} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
               </>
             ) : (
               <>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Tám:</span>
-                  <Form.Item name="g8" noStyle><Input placeholder="2 chữ số" maxLength={2} style={{ width: 110 }} /></Form.Item>
-                </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Bảy:</span>
-                  <Form.Item name="g7" noStyle><Input placeholder="3 chữ số" maxLength={3} style={{ width: 110 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Tám:</span>
+                  <Form.Item name="g8" style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(2, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="2 chữ số" maxLength={2} /></Form.Item>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Sáu:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g6_1" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g6_2" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g6_3" noStyle><Input placeholder="4 số" maxLength={4} style={{ width: 95 }} /></Form.Item>
-                  </Space>
-                </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Năm:</span>
-                  <Form.Item name="g5" noStyle><Input placeholder="4 chữ số" maxLength={4} style={{ width: 110 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Bảy:</span>
+                  <Form.Item name="g7" style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(3, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="3 chữ số" maxLength={3} /></Form.Item>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Tư:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g4_1" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_2" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_3" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_4" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_5" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_6" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
-                    <Form.Item name="g4_7" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 95 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Sáu:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g6_1', 'g6_2', 'g6_3'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(4, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="4 số" maxLength={4} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
                 <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
-                  <span style={{ fontWeight: 600, width: 85, paddingTop: 4 }}>Giải Ba:</span>
-                  <Space wrap style={{ flex: 1 }}>
-                    <Form.Item name="g3_1" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 110 }} /></Form.Item>
-                    <Form.Item name="g3_2" noStyle><Input placeholder="5 số" maxLength={5} style={{ width: 110 }} /></Form.Item>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Năm:</span>
+                  <Form.Item name="g5" style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(4, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="4 chữ số" maxLength={4} /></Form.Item>
+                </div>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Tư:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g4_1', 'g4_2', 'g4_3', 'g4_4', 'g4_5', 'g4_6', 'g4_7'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 95 }} rules={buildExactDigitRules(5, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="5 số" maxLength={5} /></Form.Item>
+                    ))}
                   </Space>
                 </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Nhì:</span>
-                  <Form.Item name="g2" noStyle><Input placeholder="5 chữ số" maxLength={5} style={{ width: 130 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Ba:</span>
+                  <Space wrap align="start" style={{ flex: 1 }}>
+                    {['g3_1', 'g3_2'].map(f => (
+                      <Form.Item key={f} name={f} style={{ marginBottom: 0, width: 110 }} rules={buildExactDigitRules(5, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="5 số" maxLength={5} /></Form.Item>
+                    ))}
+                  </Space>
                 </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85 }}>Giải Nhất:</span>
-                  <Form.Item name="g1" noStyle><Input placeholder="5 chữ số" maxLength={5} style={{ width: 130 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Nhì:</span>
+                  <Form.Item name="g2" style={{ marginBottom: 0, width: 130 }} rules={buildExactDigitRules(5, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="5 chữ số" maxLength={5} /></Form.Item>
                 </div>
-                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, width: 85, color: '#dc2626' }}>Đặc biệt:</span>
-                  <Form.Item name="gdb" noStyle><Input placeholder="6 chữ số" maxLength={6} style={{ width: 130 }} /></Form.Item>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5 }}>Giải Nhất:</span>
+                  <Form.Item name="g1" style={{ marginBottom: 0, width: 130 }} rules={buildExactDigitRules(5, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="5 chữ số" maxLength={5} /></Form.Item>
+                </div>
+                <div style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start' }}>
+                  <span style={{ fontWeight: 600, width: 85, paddingTop: 5, color: '#dc2626' }}>Đặc biệt:</span>
+                  <Form.Item name="gdb" style={{ marginBottom: 0, width: 130 }} rules={buildExactDigitRules(6, editForm, MN_MT_RESULT_FIELDS, false)}><Input placeholder="6 chữ số" maxLength={6} /></Form.Item>
                 </div>
               </>
             )}
@@ -1967,7 +2319,7 @@ return (
               <div style={{ fontWeight: 'bold', color: '#be123c', marginBottom: 6, fontSize: 13 }}>
                 ★ GIẢI NHẤT (1 bộ số 4 chữ số - 15.000.000đ):
               </div>
-              <Form.Item name="m4d_nhat" label="Giải Nhất" style={{ marginBottom: 0 }}>
+              <Form.Item name="m4d_nhat" label="Giải Nhất" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                 <Input maxLength={4} placeholder="0000" style={{ width: 110, textAlign: 'center', fontWeight: 'bold', color: '#dc2626', fontSize: 18 }} />
               </Form.Item>
             </div>
@@ -1977,11 +2329,11 @@ return (
               <div style={{ fontWeight: 'bold', color: '#0369a1', marginBottom: 6, fontSize: 13 }}>
                 GIẢI NHÌ (2 bộ số 4 chữ số - 6.500.000đ):
               </div>
-              <Space size="middle">
-                <Form.Item name="m4d_nhi_1" label="Số 1" style={{ marginBottom: 0 }}>
+              <Space size="middle" align="start">
+                <Form.Item name="m4d_nhi_1" label="Số 1" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                   <Input maxLength={4} placeholder="0000" style={{ width: 100, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
                 </Form.Item>
-                <Form.Item name="m4d_nhi_2" label="Số 2" style={{ marginBottom: 0 }}>
+                <Form.Item name="m4d_nhi_2" label="Số 2" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                   <Input maxLength={4} placeholder="0000" style={{ width: 100, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
                 </Form.Item>
               </Space>
@@ -1992,14 +2344,14 @@ return (
               <div style={{ fontWeight: 'bold', color: '#15803d', marginBottom: 6, fontSize: 13 }}>
                 GIẢI BA (3 bộ số 4 chữ số - 3.000.000đ):
               </div>
-              <Space size="middle" wrap>
-                <Form.Item name="m4d_ba_1" label="Số 1" style={{ marginBottom: 0 }}>
+              <Space size="middle" wrap align="start">
+                <Form.Item name="m4d_ba_1" label="Số 1" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                   <Input maxLength={4} placeholder="0000" style={{ width: 95, textAlign: 'center', fontWeight: 600, fontSize: 15 }} />
                 </Form.Item>
-                <Form.Item name="m4d_ba_2" label="Số 2" style={{ marginBottom: 0 }}>
+                <Form.Item name="m4d_ba_2" label="Số 2" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                   <Input maxLength={4} placeholder="0000" style={{ width: 95, textAlign: 'center', fontWeight: 600, fontSize: 15 }} />
                 </Form.Item>
-                <Form.Item name="m4d_ba_3" label="Số 3" style={{ marginBottom: 0 }}>
+                <Form.Item name="m4d_ba_3" label="Số 3" style={{ marginBottom: 0 }} rules={buildExactDigitRules(4, editForm, MAX4D_RESULT_FIELDS, false)}>
                   <Input maxLength={4} placeholder="0000" style={{ width: 95, textAlign: 'center', fontWeight: 600, fontSize: 15 }} />
                 </Form.Item>
               </Space>
@@ -2031,11 +2383,11 @@ return (
               <div style={{ fontWeight: 'bold', color: '#be123c', marginBottom: 6, fontSize: 13 }}>
                 ★ GIẢI ĐẶC BIỆT (2 bộ số):
               </div>
-              <Space size="middle">
-                <Form.Item name="m3d_db_1" label="ĐB 1" style={{ marginBottom: 0 }}>
+              <Space size="middle" align="start">
+                <Form.Item name="m3d_db_1" label="ĐB 1" style={{ marginBottom: 0 }} rules={buildExactDigitRules(3, editForm, MAX3D_RESULT_FIELDS, false)}>
                   <Input maxLength={3} placeholder="000" style={{ width: 85, textAlign: 'center', fontWeight: 'bold', color: '#dc2626', fontSize: 16 }} />
                 </Form.Item>
-                <Form.Item name="m3d_db_2" label="ĐB 2" style={{ marginBottom: 0 }}>
+                <Form.Item name="m3d_db_2" label="ĐB 2" style={{ marginBottom: 0 }} rules={buildExactDigitRules(3, editForm, MAX3D_RESULT_FIELDS, false)}>
                   <Input maxLength={3} placeholder="000" style={{ width: 85, textAlign: 'center', fontWeight: 'bold', color: '#dc2626', fontSize: 16 }} />
                 </Form.Item>
               </Space>
@@ -2046,9 +2398,9 @@ return (
               <div style={{ fontWeight: 'bold', color: '#0369a1', marginBottom: 6, fontSize: 13 }}>
                 GIẢI NHẤT (4 bộ số):
               </div>
-              <Space size="middle" wrap>
+              <Space size="middle" wrap align="start">
                 {[1, 2, 3, 4].map(idx => (
-                  <Form.Item key={idx} name={`m3d_nhat_${idx}`} label={`#${idx}`} style={{ marginBottom: 0 }}>
+                  <Form.Item key={idx} name={`m3d_nhat_${idx}`} label={`#${idx}`} style={{ marginBottom: 0 }} rules={buildExactDigitRules(3, editForm, MAX3D_RESULT_FIELDS, false)}>
                     <Input maxLength={3} placeholder="000" style={{ width: 80, textAlign: 'center', fontWeight: 'bold', fontSize: 15 }} />
                   </Form.Item>
                 ))}
@@ -2060,9 +2412,9 @@ return (
               <div style={{ fontWeight: 'bold', color: '#15803d', marginBottom: 6, fontSize: 13 }}>
                 GIẢI NHÌ (6 bộ số):
               </div>
-              <Space size="small" wrap>
+              <Space size="small" wrap align="start">
                 {[1, 2, 3, 4, 5, 6].map(idx => (
-                  <Form.Item key={idx} name={`m3d_nhi_${idx}`} label={`#${idx}`} style={{ marginBottom: 4 }}>
+                  <Form.Item key={idx} name={`m3d_nhi_${idx}`} label={`#${idx}`} style={{ marginBottom: 4 }} rules={buildExactDigitRules(3, editForm, MAX3D_RESULT_FIELDS, false)}>
                     <Input maxLength={3} placeholder="000" style={{ width: 75, textAlign: 'center', fontWeight: 600, fontSize: 14 }} />
                   </Form.Item>
                 ))}
@@ -2074,9 +2426,9 @@ return (
               <div style={{ fontWeight: 'bold', color: '#7e22ce', marginBottom: 6, fontSize: 13 }}>
                 GIẢI BA (8 bộ số):
               </div>
-              <Space size="small" wrap>
+              <Space size="small" wrap align="start">
                 {[1, 2, 3, 4, 5, 6, 7, 8].map(idx => (
-                  <Form.Item key={idx} name={`m3d_ba_${idx}`} label={`#${idx}`} style={{ marginBottom: 4 }}>
+                  <Form.Item key={idx} name={`m3d_ba_${idx}`} label={`#${idx}`} style={{ marginBottom: 4 }} rules={buildExactDigitRules(3, editForm, MAX3D_RESULT_FIELDS, false)}>
                     <Input maxLength={3} placeholder="000" style={{ width: 75, textAlign: 'center', fontWeight: 500, fontSize: 14 }} />
                   </Form.Item>
                 ))}
@@ -2098,17 +2450,17 @@ return (
                 Random
               </Button>
             </div>
-            <Space size="large">
-              <Form.Item name="tt_1" label="Số 1" style={{ marginBottom: 0 }}>
+            <Space size="large" align="start">
+              <Form.Item name="tt_1" label="Số 1" style={{ marginBottom: 0 }} rules={buildExactDigitRules(1, editForm, THANTAI4_RESULT_FIELDS, false)}>
                 <Input maxLength={1} style={{ width: 65, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
               </Form.Item>
-              <Form.Item name="tt_2" label="Số 2" style={{ marginBottom: 0 }}>
+              <Form.Item name="tt_2" label="Số 2" style={{ marginBottom: 0 }} rules={buildExactDigitRules(1, editForm, THANTAI4_RESULT_FIELDS, false)}>
                 <Input maxLength={1} style={{ width: 65, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
               </Form.Item>
-              <Form.Item name="tt_3" label="Số 3" style={{ marginBottom: 0 }}>
+              <Form.Item name="tt_3" label="Số 3" style={{ marginBottom: 0 }} rules={buildExactDigitRules(1, editForm, THANTAI4_RESULT_FIELDS, false)}>
                 <Input maxLength={1} style={{ width: 65, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
               </Form.Item>
-              <Form.Item name="tt_4" label="Số 4" style={{ marginBottom: 0 }}>
+              <Form.Item name="tt_4" label="Số 4" style={{ marginBottom: 0 }} rules={buildExactDigitRules(1, editForm, THANTAI4_RESULT_FIELDS, false)}>
                 <Input maxLength={1} style={{ width: 65, textAlign: 'center', fontWeight: 'bold', fontSize: 16 }} />
               </Form.Item>
             </Space>
@@ -2128,14 +2480,14 @@ return (
                 Random
               </Button>
             </div>
-            <Space size="middle">
-              <Form.Item name="dt123_1" label="Bộ 1 (1 số: 0-9)" style={{ marginBottom: 0 }}>
+            <Space size="middle" align="start">
+              <Form.Item name="dt123_1" label="Bộ 1 (1 số: 0-9)" style={{ marginBottom: 0 }} rules={buildExactDigitRules(1, editForm, DT123_RESULT_FIELDS, false)}>
                 <Input maxLength={1} placeholder="0-9" style={{ width: 110, textAlign: 'center', fontWeight: 'bold', fontSize: 15 }} />
               </Form.Item>
-              <Form.Item name="dt123_2" label="Bộ 2 (2 số: 00-99)" style={{ marginBottom: 0 }}>
+              <Form.Item name="dt123_2" label="Bộ 2 (2 số: 00-99)" style={{ marginBottom: 0 }} rules={buildExactDigitRules(2, editForm, DT123_RESULT_FIELDS, false)}>
                 <Input maxLength={2} placeholder="00-99" style={{ width: 130, textAlign: 'center', fontWeight: 'bold', fontSize: 15 }} />
               </Form.Item>
-              <Form.Item name="dt123_3" label="Bộ 3 (3 số: 000-999)" style={{ marginBottom: 0 }}>
+              <Form.Item name="dt123_3" label="Bộ 3 (3 số: 000-999)" style={{ marginBottom: 0 }} rules={buildExactDigitRules(3, editForm, DT123_RESULT_FIELDS, false)}>
                 <Input maxLength={3} placeholder="000-999" style={{ width: 140, textAlign: 'center', fontWeight: 'bold', fontSize: 15 }} />
               </Form.Item>
             </Space>
@@ -2160,10 +2512,48 @@ return (
                 name="lotto_mains"
                 label={editingDraw?.game?.code === 'power_655' ? "6 số chính (Cách nhau bằng dấu phẩy, 01-55)" : "5 số chính (Cách nhau bằng dấu phẩy)"}
                 style={{ marginBottom: 12 }}
+                rules={[
+                  {
+                    validator: (_: any, value: any) => {
+                      const trimmed = String(value ?? '').trim();
+                      const allVals = editForm.getFieldsValue(true);
+                      const hasSpecial = String(allVals?.lotto_special ?? '').trim() !== '';
+                      if (!trimmed) {
+                        if (allVals?.status === 'completed' || hasSpecial) {
+                          return Promise.reject(new Error('Vui lòng nhập các số chính'));
+                        }
+                        return Promise.resolve();
+                      }
+                      const { mainError } = validateGameTextResult(editingDraw?.game?.code || '', trimmed, allVals?.lotto_special || '');
+                      return mainError ? Promise.reject(new Error(mainError)) : Promise.resolve();
+                    }
+                  }
+                ]}
               >
                 <Input placeholder={editingDraw?.game?.code === 'power_655' ? "VD: 03, 15, 24, 38, 45, 52 (01-55)" : editingDraw?.game?.code === 'lotto_570' ? "VD: 05, 23, 38, 55, 68 (01-70)" : "VD: 01, 12, 17, 18, 33 (01-35)"} />
               </Form.Item>
-              <Form.Item name="lotto_special" label="1 số đặc biệt" style={{ marginBottom: 0 }}>
+              <Form.Item
+                name="lotto_special"
+                label="1 số đặc biệt"
+                style={{ marginBottom: 0 }}
+                rules={[
+                  {
+                    validator: (_: any, value: any) => {
+                      const trimmed = String(value ?? '').trim();
+                      const allVals = editForm.getFieldsValue(true);
+                      const hasMains = String(allVals?.lotto_mains ?? '').trim() !== '';
+                      if (!trimmed) {
+                        if (allVals?.status === 'completed' || hasMains) {
+                          return Promise.reject(new Error('Vui lòng nhập số đặc biệt'));
+                        }
+                        return Promise.resolve();
+                      }
+                      const { specialError } = validateGameTextResult(editingDraw?.game?.code || '', allVals?.lotto_mains || '', trimmed);
+                      return specialError ? Promise.reject(new Error(specialError)) : Promise.resolve();
+                    }
+                  }
+                ]}
+              >
                 <Input maxLength={2} style={{ width: 120, fontWeight: 'bold', color: '#dc2626' }} placeholder={editingDraw?.game?.code === 'power_655' ? "01-55" : editingDraw?.game?.code === 'lotto_570' ? "01-25" : "01-12"} />
               </Form.Item>
             </Space>
@@ -2181,7 +2571,26 @@ return (
                 Điền ngẫu nhiên (Random)
               </Button>
             </div>
-            <Form.Item name="winningNumbers" style={{ marginBottom: 0 }}>
+            <Form.Item
+              name="winningNumbers"
+              style={{ marginBottom: 0 }}
+              rules={[
+                {
+                  validator: (_: any, value: any) => {
+                    const trimmed = String(value ?? '').trim();
+                    const allVals = editForm.getFieldsValue(true);
+                    if (!trimmed) {
+                      if (allVals?.status === 'completed') {
+                        return Promise.reject(new Error('Vui lòng nhập kết quả xổ số'));
+                      }
+                      return Promise.resolve();
+                    }
+                    const { mainError } = validateGameTextResult(editingDraw?.game?.code || '', trimmed);
+                    return mainError ? Promise.reject(new Error(mainError)) : Promise.resolve();
+                  }
+                }
+              ]}
+            >
               <Input.TextArea rows={3} placeholder="VD: 05, 12, 28, 45, 60..." />
             </Form.Item>
           </div>
