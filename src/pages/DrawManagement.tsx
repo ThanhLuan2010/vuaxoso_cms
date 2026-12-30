@@ -133,7 +133,7 @@ const validateGameTextResult = (
   }
   if (code === 'lotto_570') {
     const mainRes = validateCommaIntegerList(rawMain, 5, 1, 70, '5 số chính Lotto 5/70 (01–70)');
-    const spRes = validateSingleBoundedNumber(specialInput || '', 1, 25, 'Số đặc biệt');
+    const spRes = validateSingleBoundedNumber(specialInput || '', 1, 24, 'Số đặc biệt');
     return { mainError: mainRes.error, specialError: spRes.error };
   }
   if (code === 'bingo18' || code === 'bingo_18') {
@@ -819,7 +819,7 @@ export default function DrawManagement() {
         mains.add((Math.floor(Math.random() * 70) + 1).toString().padStart(2, '0'));
       }
       const sortedMains = Array.from(mains).sort((a, b) => parseInt(a) - parseInt(b));
-      const sp = (Math.floor(Math.random() * 25) + 1).toString().padStart(2, '0');
+      const sp = (Math.floor(Math.random() * 24) + 1).toString().padStart(2, '0');
       editForm.setFieldsValue({
         lotto_mains: sortedMains.join(', '),
         lotto_special: sp,
@@ -904,7 +904,7 @@ export default function DrawManagement() {
         mains.add((Math.floor(Math.random() * 70) + 1).toString().padStart(2, '0'));
       }
       const sortedMains = Array.from(mains).sort((a, b) => parseInt(a) - parseInt(b));
-      const specialNum = (Math.floor(Math.random() * 25) + 1).toString().padStart(2, '0');
+      const specialNum = (Math.floor(Math.random() * 24) + 1).toString().padStart(2, '0');
       setWinningNumbersInput(`${sortedMains.join(', ')} | ${specialNum}`);
       message.success('Đã tự động sinh 5 số chính + 1 số đặc biệt (Lotto 5/70)!');
       return;
@@ -978,7 +978,7 @@ export default function DrawManagement() {
         mains.add((Math.floor(Math.random() * 70) + 1).toString().padStart(2, '0'));
       }
       const sortedMains = Array.from(mains).sort((a, b) => parseInt(a) - parseInt(b));
-      const sp = (Math.floor(Math.random() * 25) + 1).toString().padStart(2, '0');
+      const sp = (Math.floor(Math.random() * 24) + 1).toString().padStart(2, '0');
       setWinningNumbersInput(sortedMains.join(', '));
       setSpecialNumberInput(sp);
       message.success('Đã tự động sinh 5 số chính + 1 số đặc biệt (Lotto 5/70)!');
@@ -2554,7 +2554,7 @@ return (
                   }
                 ]}
               >
-                <Input maxLength={2} style={{ width: 120, fontWeight: 'bold', color: '#dc2626' }} placeholder={editingDraw?.game?.code === 'power_655' ? "01-55" : editingDraw?.game?.code === 'lotto_570' ? "01-25" : "01-12"} />
+                <Input maxLength={2} style={{ width: 120, fontWeight: 'bold', color: '#dc2626' }} placeholder={editingDraw?.game?.code === 'power_655' ? "01-55" : editingDraw?.game?.code === 'lotto_570' ? "01-24" : "01-12"} />
               </Form.Item>
             </Space>
           </div>

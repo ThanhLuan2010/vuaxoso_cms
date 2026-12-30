@@ -626,6 +626,38 @@ const isNumberMatchCMS = (
     const pad3 = cleanN.padStart(3, '0');
     const pad4 = cleanN.padStart(4, '0');
 
+    // Lô tô 2, 3, 5 (Miền Bắc) - khớp theo quy tắc riêng từng kiểu chơi
+    if (gType === 'loto_235') {
+      if (pType.includes('bao 2')) {
+        return allLast2Set.has(pad2);
+      }
+      if (pType.includes('5 số') || pType.includes('5 so') || cleanN.length === 5) {
+        const target5 = cleanN.padStart(5, '0').slice(-5);
+        for (let i = 0; i <= 9 && i < w.length; i++) {
+          if (w[i] && w[i].padStart(5, '0').slice(-5) === target5) return true;
+        }
+        const target4 = target5.slice(-4);
+        for (let i = 10; i <= 19 && i < w.length; i++) {
+          if (w[i] && w[i].padStart(4, '0').slice(-4) === target4) return true;
+        }
+        const target3 = target5.slice(-3);
+        for (let i = 20; i <= 22 && i < w.length; i++) {
+          if (w[i] && w[i].padStart(3, '0').slice(-3) === target3) return true;
+        }
+        const target2 = target5.slice(-2);
+        for (let i = 23; i <= 26 && i < w.length; i++) {
+          if (w[i] && w[i].padStart(2, '0').slice(-2) === target2) return true;
+        }
+        return false;
+      }
+      const d = (pType.includes('4 số') || pType.includes('4 so') || cleanN.length === 4) ? 4
+        : (pType.includes('3 số') || pType.includes('3 so') || cleanN.length === 3) ? 3
+        : 2;
+      const target = cleanN.padStart(d, '0').slice(-d);
+      const matchHeadOrTail = (s: string) => s.length >= 5 && (s.slice(-d) === target || s.slice(0, d) === target);
+      return matchHeadOrTail(special) || matchHeadOrTail(g1);
+    }
+
     // Lô trượt / Trượt lô tô
     if (gType === 'truot_loto' || pType.includes('trượt') || pType.includes('truot')) {
       return !allLast2Set.has(pad2);
@@ -807,6 +839,54 @@ const isNumberMatchCMS = (
     return isBingo18BetMatchCMS(cleanN, wNumbers, playType);
   }
 
+  // 2.5 Keno (hỗ trợ cả Chẵn Lẻ / Lớn Nhỏ dạng chữ và số 01-80)
+  if (gType.includes('keno')) {
+    const isKenoClLnLabel = (label: string): boolean => {
+      const l = label.trim().toLowerCase();
+      return (
+        l === 'lớn' || l === 'lon' ||
+        l === 'nhỏ' || l === 'nho' ||
+        l === 'hòa ln' || l === 'hoà ln' || l === 'hoa ln' ||
+        l === 'lớn 11-12' || l === 'lon 11-12' ||
+        l === 'nhỏ 11-12' || l === 'nho 11-12' ||
+        l === 'chẵn' || l === 'chan' ||
+        l === 'lẻ' || l === 'le' ||
+        l === 'hòa cl' || l === 'hoà cl' || l === 'hoa cl' ||
+        l === 'chẵn 11-12' || l === 'chan 11-12' ||
+        l === 'lẻ 11-12' || l === 'le 11-12'
+      );
+    };
+    const matchKenoClLn = (label: string): boolean => {
+      const l = label.trim().toLowerCase();
+      const nums = wNumbers.map(w => parseInt(String(w || '').trim(), 10)).filter(x => !isNaN(x));
+      if (nums.length === 0) return false;
+      const lonCount = nums.filter(x => x >= 41 && x <= 80).length;
+      const nhoCount = nums.filter(x => x >= 1 && x <= 40).length;
+      const chanCount = nums.filter(x => x % 2 === 0).length;
+      const leCount = nums.filter(x => x % 2 !== 0).length;
+      if (l === 'lớn' || l === 'lon') return lonCount >= 13;
+      if (l === 'nhỏ' || l === 'nho') return nhoCount >= 13;
+      if (l === 'hòa ln' || l === 'hoà ln' || l === 'hoa ln') return lonCount === 10 && nhoCount === 10;
+      if (l === 'lớn 11-12' || l === 'lon 11-12') return lonCount === 11 || lonCount === 12;
+      if (l === 'nhỏ 11-12' || l === 'nho 11-12') return nhoCount === 11 || nhoCount === 12;
+      if (l === 'chẵn' || l === 'chan') return chanCount >= 13;
+      if (l === 'lẻ' || l === 'le') return leCount >= 13;
+      if (l === 'hòa cl' || l === 'hoà cl' || l === 'hoa cl') return chanCount === 10 && leCount === 10;
+      if (l === 'chẵn 11-12' || l === 'chan 11-12') return chanCount === 11 || chanCount === 12;
+      if (l === 'lẻ 11-12' || l === 'le 11-12') return leCount === 11 || leCount === 12;
+      return false;
+    };
+
+    if (Array.isArray(allNums) && allNums.length > 0 && isKenoClLnLabel(allNums.join(' '))) {
+      return matchKenoClLn(allNums.join(' '));
+    }
+    if (isKenoClLnLabel(cleanN)) {
+      return matchKenoClLn(cleanN);
+    }
+    const pad2 = cleanN.padStart(2, '0');
+    return wNumbers.some(w => String(w).trim().padStart(2, '0') === pad2);
+  }
+
   // 3. Khớp hoàn toàn (Keno, Vietlott, Max 3D/4D, v.v.)
   if (wNumbers.includes(cleanN)) return true;
   const pad2 = cleanN.padStart(2, '0');
@@ -852,9 +932,6 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
       ? Array.from(new Set(item.specialNumbers.map((s: any) => String(s).trim().padStart(2, '0')).filter(Boolean)))
       : [];
     const hasSp = itemSp.some(s => isSpecialNumberMatchCMS(s, winSp));
-    if (gType === 'lotto_570') {
-      return matchCount >= 1 || hasSp;
-    }
     const mainLen = uniqueMain.length;
     if (mainLen === 5 && itemSp.length >= 2) {
       // Bao số ĐB: chỉ trúng 5+1, 5+0, 4+1, 4+0, 1-3+1, 0+1
@@ -872,7 +949,10 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
       // Bao 8 -> Bao 15: trúng 5+1, 5+0, 4+1, 1-3+1, 0+1 ĐB
       return matchCount === 5 || hasSp;
     }
-    // Cơ bản (5 chính + 1 ĐB)
+    if (gType === 'lotto_570') {
+      return matchCount >= 1 || hasSp;
+    }
+    // Cơ bản 5/35 (5 chính + 1 ĐB)
     return matchCount >= 3 || hasSp;
   }
 
@@ -915,17 +995,13 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
   }
 
   // --- LOTO 235 & BAO LOTO 2 ---
-  if (gType === 'loto_235' || gType === 'bao_loto_2') {
+  if (gType === 'loto_235') {
+    const effectivePlayType = item?.playType || order.playType || '';
+    return flatNums.some(n => isNumberMatchCMS(n, order.gameType, wNumbers, effectivePlayType));
+  }
+  if (gType === 'bao_loto_2') {
     const w2Set = new Set(wNumbers.map(n => String(n).trim().padStart(2, '0').slice(-2)));
-    const w3Set = new Set(wNumbers.map(n => String(n).trim().padStart(3, '0').slice(-3)));
-    const w5 = String(wNumbers[0] || '').trim();
-
-    return flatNums.some(n => {
-      if (n.length === 2) return w2Set.has(n);
-      if (n.length === 3) return w3Set.has(n);
-      if (n.length === 5) return w5 === n;
-      return w2Set.has(n.slice(-2));
-    });
+    return flatNums.some(n => w2Set.has(n.slice(-2)));
   }
 
   // --- LÔ ĐỀ / XỔ SỐ 3 MIỀN ---
@@ -961,19 +1037,34 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
     return flatNums.some(n => isNumberMatchCMS(n, order.gameType, wNumbers, effectivePlayType));
   }
 
-  // --- KENO ---
+  // --- KENO (Cơ bản, Bao Keno, Chẵn Lẻ / Lớn Nhỏ) ---
   if (gType.includes('keno')) {
+    const effectivePlayType = (item?.playType || order.playType || '').toLowerCase();
+    const isClLn =
+      gType === 'clln_keno' ||
+      effectivePlayType.includes('chẵn') ||
+      effectivePlayType.includes('lớn') ||
+      rawNums.some((s: any) => isNaN(parseInt(String(s || '').trim(), 10)));
+    if (isClLn) {
+      return rawNums.some((s: any) => isNumberMatchCMS(String(s || ''), order.gameType, wNumbers, item?.playType || order.playType));
+    }
+
     const wSet = new Set(wNumbers.map(n => String(n).trim().padStart(2, '0')));
     const matchCount = flatNums.filter(n => wSet.has(n.padStart(2, '0'))).length;
+
+    if (gType === 'bao_keno' || effectivePlayType.includes('bao')) {
+      const bacMatch = (item?.playType || order.playType || '').match(/Bậc\s+(\d+)/i);
+      const baoBac = bacMatch ? parseInt(bacMatch[1], 10) : (flatNums.length <= 10 ? flatNums.length : 2);
+      return matchCount >= baoBac;
+    }
+
     const bac = flatNums.length;
     if (bac === 1) return matchCount >= 1;
     if (bac === 2) return matchCount === 2;
-    if (bac === 3) return matchCount >= 2;
-    if (bac === 4) return matchCount >= 2;
+    if (bac === 3 || bac === 4) return matchCount >= 2;
     if (bac === 5 || bac === 6) return matchCount >= 3;
     if (bac === 7) return matchCount >= 4;
-    if (bac === 8 || bac === 9) return matchCount >= 5 || matchCount === 0;
-    if (bac === 10) return matchCount >= 5 || matchCount === 0;
+    if (bac >= 8 && bac <= 10) return matchCount >= 5 || matchCount === 0;
     return matchCount >= 2;
   }
 
@@ -1067,7 +1158,7 @@ export default function OrderManagement() {
       if (Array.isArray(res.data)) {
         setProvincesList(res.data.map((p: any) => p.name).filter(Boolean));
       }
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   const [dateRange, setDateRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null);
@@ -1112,9 +1203,9 @@ export default function OrderManagement() {
   };
 
   const fetchUserSummary = async (
-    searchVal: string, 
-    range = dateRange, 
-    resFilter = resultFilter, 
+    searchVal: string,
+    range = dateRange,
+    resFilter = resultFilter,
     provFilter = provinceFilter,
     betMin = minBet,
     winMin = minWin,
@@ -1403,16 +1494,16 @@ export default function OrderManagement() {
       const province = order.provinceName || order.gameType;
       const { displayCode, displayDate } = getOrderDrawInfo(order, drawMap);
       const draw = displayCode || displayDate || order.drawDate || order.drawId || 'unknown-draw';
-      
+
       const processItems = (playType: string, nums: string[]) => {
         if (!nums || nums.length === 0) return;
         const numLen = nums[0].length;
-        
+
         const key = `${province}|${draw}|${playType}|len${numLen}`;
         if (!groups[key]) {
           groups[key] = { numbers: new Set(), orders: [] };
         }
-        
+
         nums.forEach(n => groups[key].numbers.add(n));
         groups[key].orders.push(order);
       };
@@ -1436,8 +1527,8 @@ export default function OrderManagement() {
       const province = parts[0];
       const draw = parts[1];
       const playType = parts[2];
-      
-      const hasArbitrageUser = arbitrageUsername 
+
+      const hasArbitrageUser = arbitrageUsername
         ? g.orders.some(o => (o.user?.name || o.user?.phone || o.user?.username || '').toLowerCase().includes(arbitrageUsername.toLowerCase()))
         : false;
 
@@ -1446,7 +1537,7 @@ export default function OrderManagement() {
       // (When no username searched, we just fallback to groups with > 1 user, wait, we don't know maxCount easily for Chẵn Lẻ,
       // so if no username is provided, we just show groups that have > 1 unique users.)
       const uniqueUsers = new Set(g.orders.map(o => o.user?._id)).size;
-      
+
       if (hasArbitrageUser || (!arbitrageUsername && uniqueUsers > 1)) {
         // filter orders if a username is searched, wait, no, show ALL orders in that group to see the opposing bets!
         results.push({
@@ -1485,15 +1576,15 @@ export default function OrderManagement() {
       if ((orderIdFilter || '').trim()) params.orderId = orderIdFilter.trim();
       if ((numberFilter || '').trim()) params.number = numberFilter.trim();
       if ((drawCodeFilter || '').trim()) params.drawCode = drawCodeFilter.trim();
-      const res = await api.get('/orders/admin', { params }); 
+      const res = await api.get('/orders/admin', { params });
       const startDate = dateRange[0].startOf('day');
       const endDate = dateRange[1].endOf('day');
       const rawExportOrders = Array.isArray(res.data) ? res.data : (res.data?.orders || []);
-      
+
       const allOrders = rawExportOrders.filter((o: Order) => {
         const orderDate = dayjs(o.createdAt);
         return (orderDate.isSame(startDate) || orderDate.isAfter(startDate)) &&
-               (orderDate.isSame(endDate) || orderDate.isBefore(endDate));
+          (orderDate.isSame(endDate) || orderDate.isBefore(endDate));
       });
 
       if (allOrders.length === 0) {
@@ -1512,7 +1603,7 @@ export default function OrderManagement() {
         let rawCost = 0;
         let c = 0;
         let providedBaseCost: number | undefined;
-        
+
         if (o.items && o.items.length > 0) {
           rawCost = o.items[0].cost;
           providedBaseCost = o.items[0].baseCost;
@@ -1548,7 +1639,7 @@ export default function OrderManagement() {
           'Tiền Thắng': o.prizeAmount || 0,
           'Trạng Thái': o.status === 'pending' ? 'Chờ KQ' : o.isWinner === true ? 'Thắng' : o.isWinner === false ? 'Thua' : o.status === 'cancelled' ? 'Đã huỷ' : 'Đã in',
         };
-        
+
         const { displayCode, displayDate } = getOrderDrawInfo(o, drawMap);
         const drawText = [displayCode, displayDate].filter(Boolean).join(' - ') || '-';
         exportRow['Kỳ Quay'] = drawText;
@@ -1798,14 +1889,14 @@ export default function OrderManagement() {
       key: 'user',
       render: (_: any, record: Order) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <div 
-            style={{ 
-              cursor: record.user?.phone ? 'pointer' : 'default', 
-              padding: '4px 8px', 
-              borderRadius: '4px', 
+          <div
+            style={{
+              cursor: record.user?.phone ? 'pointer' : 'default',
+              padding: '4px 8px',
+              borderRadius: '4px',
               backgroundColor: '#f0f5ff',
               display: 'inline-block'
-            }} 
+            }}
             onClick={() => {
               if (record.user?.phone) {
                 localStorage.setItem('userSearchPhone', record.user.phone);
@@ -1862,9 +1953,9 @@ export default function OrderManagement() {
               </div>
             )}
             {displayDate && (
-              <div 
-                style={{ 
-                  fontSize: 12, 
+              <div
+                style={{
+                  fontSize: 12,
                   color: displayCode ? '#64748b' : '#0f172a',
                   fontWeight: displayCode ? 400 : 600,
                   marginTop: displayCode ? 2 : 0,
@@ -2077,8 +2168,8 @@ export default function OrderManagement() {
                 </div>
               ))}
               {hiddenCount > 0 && (
-                <Tag 
-                  color="orange" 
+                <Tag
+                  color="orange"
                   style={{ cursor: 'pointer', margin: 0 }}
                   onClick={() => {
                     setSelectedTicketOrder(record);
@@ -2205,20 +2296,20 @@ export default function OrderManagement() {
           trigger="click"
           content={
             <Space direction="vertical" size="small">
-              
-                    <Button
-                      type="default"
-                      icon={<EyeOutlined />}
-                      onClick={() => {
-                        setSelectedTicketOrder(record);
-                        setTicketModalVisible(true);
-                      }}
-                      block
-                    >
-                      Chi tiết vé
-                    </Button>
 
-{(!record.ticketImageUrl && record.status !== 'cancelled') && (
+              <Button
+                type="default"
+                icon={<EyeOutlined />}
+                onClick={() => {
+                  setSelectedTicketOrder(record);
+                  setTicketModalVisible(true);
+                }}
+                block
+              >
+                Chi tiết vé
+              </Button>
+
+              {(!record.ticketImageUrl && record.status !== 'cancelled') && (
                 <Button
                   type="primary"
                   icon={<CameraOutlined />}
@@ -2305,463 +2396,463 @@ export default function OrderManagement() {
 
       <div className="cms-scroll-body" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: 4 }}>
         <div style={{ flex: 'none' }}>
-        <Row gutter={16} style={{ marginBottom: 16 }}>
-          <Col span={6}>
-            <Card bordered={false}>
-              <Statistic
-                title="Số vé bán ra"
-                value={summaryData.totalTickets}
-                valueStyle={{ color: '#1890ff' }}
-              />
-            </Card>
-          </Col>
-          <Col span={6}>
-            <Card bordered={false}>
-              <Statistic
-                title="Tổng cược"
-                value={summaryData.totalSales}
-                suffix="đ"
-                valueStyle={{ color: '#3f8600' }}
-              />
-            </Card>
-          </Col>
-          <Col span={6}>
-            <Card bordered={false}>
-              <Statistic
-                title="Tổng thắng"
-                value={summaryData.totalPrize}
-                suffix="đ"
-                valueStyle={{ color: '#cf1322' }}
-              />
-            </Card>
-          </Col>
-          <Col span={6}>
-            <Card bordered={false}>
-              <Statistic
-                title="Lợi nhuận"
-                value={summaryData.totalLoss}
-                suffix="đ"
-                valueStyle={{ color: '#d48806' }}
-              />
-            </Card>
-          </Col>
-        </Row>
-      </div>
+          <Row gutter={16} style={{ marginBottom: 16 }}>
+            <Col span={6}>
+              <Card bordered={false}>
+                <Statistic
+                  title="Số vé bán ra"
+                  value={summaryData.totalTickets}
+                  valueStyle={{ color: '#1890ff' }}
+                />
+              </Card>
+            </Col>
+            <Col span={6}>
+              <Card bordered={false}>
+                <Statistic
+                  title="Tổng cược"
+                  value={summaryData.totalSales}
+                  suffix="đ"
+                  valueStyle={{ color: '#3f8600' }}
+                />
+              </Card>
+            </Col>
+            <Col span={6}>
+              <Card bordered={false}>
+                <Statistic
+                  title="Tổng thắng"
+                  value={summaryData.totalPrize}
+                  suffix="đ"
+                  valueStyle={{ color: '#cf1322' }}
+                />
+              </Card>
+            </Col>
+            <Col span={6}>
+              <Card bordered={false}>
+                <Statistic
+                  title="Lợi nhuận"
+                  value={summaryData.totalLoss}
+                  suffix="đ"
+                  valueStyle={{ color: '#d48806' }}
+                />
+              </Card>
+            </Col>
+          </Row>
+        </div>
 
-      <div className="cms-filter-bar" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12, background: '#fff', padding: 12, borderRadius: 8, boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
-        {/* Hàng 1: Tìm kiếm & Lọc Kết quả & Tỉnh/Đài */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <Input.Search 
-            placeholder="Tìm tên, SĐT, Mã vé, Mã kỳ..." 
-            style={{ width: 230 }} 
-            value={searchText} 
-            onChange={e => setSearchText(e.target.value)} 
-            onSearch={handleSearch}
-            enterButton
-            allowClear
-          />
-          
-          <Space size="small">
-            <span style={{ fontSize: 13, color: '#555' }}>Cược tối thiểu:</span>
-            <Input 
-              placeholder="Số tiền..." 
-              style={{ width: 105 }} 
-              value={minBet} 
-              onChange={e => setMinBet(e.target.value)} 
-              onPressEnter={handleMinFilterApply}
-              onBlur={handleMinFilterApply}
+        <div className="cms-filter-bar" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12, background: '#fff', padding: 12, borderRadius: 8, boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
+          {/* Hàng 1: Tìm kiếm & Lọc Kết quả & Tỉnh/Đài */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <Input.Search
+              placeholder="Tìm tên, SĐT, Mã vé, Mã kỳ..."
+              style={{ width: 230 }}
+              value={searchText}
+              onChange={e => setSearchText(e.target.value)}
+              onSearch={handleSearch}
+              enterButton
               allowClear
             />
-          </Space>
 
-          <Space size="small">
-            <span style={{ fontSize: 13, color: '#555' }}>Thắng tối thiểu:</span>
-            <Input 
-              placeholder="Số tiền..." 
-              style={{ width: 105 }} 
-              value={minWin} 
-              onChange={e => setMinWin(e.target.value)} 
-              onPressEnter={handleMinFilterApply}
-              onBlur={handleMinFilterApply}
-              allowClear
-            />
-          </Space>
+            <Space size="small">
+              <span style={{ fontSize: 13, color: '#555' }}>Cược tối thiểu:</span>
+              <Input
+                placeholder="Số tiền..."
+                style={{ width: 105 }}
+                value={minBet}
+                onChange={e => setMinBet(e.target.value)}
+                onPressEnter={handleMinFilterApply}
+                onBlur={handleMinFilterApply}
+                allowClear
+              />
+            </Space>
 
-          <Space size="small">
-            <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Lọc kết quả:</span>
-            <Radio.Group 
-              value={resultFilter} 
-              onChange={e => handleResultFilterChange(e.target.value)}
-              buttonStyle="solid"
-              size="middle"
-            >
-              <Radio.Button value="all">
-                Tất cả
-              </Radio.Button>
-              <Radio.Button 
-                value="win" 
-                style={resultFilter === 'win' ? { backgroundColor: '#52c41a', borderColor: '#52c41a', color: '#fff' } : { color: '#52c41a', fontWeight: 600 }}
+            <Space size="small">
+              <span style={{ fontSize: 13, color: '#555' }}>Thắng tối thiểu:</span>
+              <Input
+                placeholder="Số tiền..."
+                style={{ width: 105 }}
+                value={minWin}
+                onChange={e => setMinWin(e.target.value)}
+                onPressEnter={handleMinFilterApply}
+                onBlur={handleMinFilterApply}
+                allowClear
+              />
+            </Space>
+
+            <Space size="small">
+              <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Lọc kết quả:</span>
+              <Radio.Group
+                value={resultFilter}
+                onChange={e => handleResultFilterChange(e.target.value)}
+                buttonStyle="solid"
+                size="middle"
               >
-                🏆 Thắng
-              </Radio.Button>
-              <Radio.Button 
-                value="lose" 
-                style={resultFilter === 'lose' ? { backgroundColor: '#ff4d4f', borderColor: '#ff4d4f', color: '#fff' } : { color: '#ff4d4f', fontWeight: 600 }}
-              >
-                ❌ Thua
-              </Radio.Button>
-              <Radio.Button 
-                value="pending" 
-                style={resultFilter === 'pending' ? { backgroundColor: '#fa8c16', borderColor: '#fa8c16', color: '#fff' } : { color: '#fa8c16', fontWeight: 600 }}
-              >
-                ⏳ Chưa có KQ
-              </Radio.Button>
-              <Radio.Button 
-                value="cancelled" 
-                style={resultFilter === 'cancelled' ? { backgroundColor: '#8c8c8c', borderColor: '#8c8c8c', color: '#fff' } : { color: '#8c8c8c' }}
-              >
-                🚫 Đã huỷ
-              </Radio.Button>
-            </Radio.Group>
-          </Space>
+                <Radio.Button value="all">
+                  Tất cả
+                </Radio.Button>
+                <Radio.Button
+                  value="win"
+                  style={resultFilter === 'win' ? { backgroundColor: '#52c41a', borderColor: '#52c41a', color: '#fff' } : { color: '#52c41a', fontWeight: 600 }}
+                >
+                  🏆 Thắng
+                </Radio.Button>
+                <Radio.Button
+                  value="lose"
+                  style={resultFilter === 'lose' ? { backgroundColor: '#ff4d4f', borderColor: '#ff4d4f', color: '#fff' } : { color: '#ff4d4f', fontWeight: 600 }}
+                >
+                  ❌ Thua
+                </Radio.Button>
+                <Radio.Button
+                  value="pending"
+                  style={resultFilter === 'pending' ? { backgroundColor: '#fa8c16', borderColor: '#fa8c16', color: '#fff' } : { color: '#fa8c16', fontWeight: 600 }}
+                >
+                  ⏳ Chưa có KQ
+                </Radio.Button>
+                <Radio.Button
+                  value="cancelled"
+                  style={resultFilter === 'cancelled' ? { backgroundColor: '#8c8c8c', borderColor: '#8c8c8c', color: '#fff' } : { color: '#8c8c8c' }}
+                >
+                  🚫 Đã huỷ
+                </Radio.Button>
+              </Radio.Group>
+            </Space>
 
-          <Space size="small">
-            <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Loại game:</span>
-            <Select
-              showSearch
-              allowClear
-              placeholder="Tất cả loại game"
-              style={{ minWidth: 185 }}
-              value={gameTypeFilter === 'all' ? undefined : gameTypeFilter}
-              onChange={handleGameTypeFilterChange}
-              filterOption={(input, option) =>
-                (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-              }
-              options={[
-                { label: 'Tất cả loại game', value: 'all' },
-                { label: 'KENO', value: 'keno' },
-                { label: 'BAO KENO', value: 'bao_keno' },
-                { label: 'KENO CL/LN', value: 'clln_keno' },
-                { label: 'POWER 6/55', value: 'power_655' },
-                { label: 'MEGA 6/45', value: 'mega_645' },
-                { label: 'MAX 3D / 3D+ / 3D Pro', value: 'max_3d' },
-                { label: 'MAX 4D', value: 'max_4d' },
-                { label: 'LOTTO 5/35', value: 'lotto_535' },
-                { label: 'LOTTO 5/70', value: 'lotto_570' },
-                { label: 'BINGO 18', value: 'bingo18' },
-                { label: 'ĐIỆN TOÁN 6x36', value: 'dientoan_636' },
-                { label: 'BAO 6x36', value: 'bao_636' },
-                { label: 'THẦN TÀI 4', value: 'than_tai_4' },
-                { label: 'ĐIỆN TOÁN 1*2*3', value: 'dientoan_123' },
-                { label: 'LÔ TÔ 2, 3, 5', value: 'loto_235' },
-                { label: 'LÔ TÔ 2, 3, 4 CẶP', value: 'loto_cap' },
-                { label: 'TRƯỢT LÔ TÔ (4-8-10)', value: 'truot_loto' },
-                { label: 'BAO LÔ TÔ 2 SỐ', value: 'bao_loto_2' },
-                { label: 'Xổ số Miền Bắc (MB / Lô đề MB)', value: 'MB' },
-                { label: 'Xổ số Miền Trung (MT / Lô đề MT)', value: 'MT' },
-                { label: 'Xổ số Miền Nam (MN / Lô đề MN)', value: 'MN' },
-              ]}
-            />
-          </Space>
+            <Space size="small">
+              <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Loại game:</span>
+              <Select
+                showSearch
+                allowClear
+                placeholder="Tất cả loại game"
+                style={{ minWidth: 185 }}
+                value={gameTypeFilter === 'all' ? undefined : gameTypeFilter}
+                onChange={handleGameTypeFilterChange}
+                filterOption={(input, option) =>
+                  (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+                }
+                options={[
+                  { label: 'Tất cả loại game', value: 'all' },
+                  { label: 'KENO', value: 'keno' },
+                  { label: 'BAO KENO', value: 'bao_keno' },
+                  { label: 'KENO CL/LN', value: 'clln_keno' },
+                  { label: 'POWER 6/55', value: 'power_655' },
+                  { label: 'MEGA 6/45', value: 'mega_645' },
+                  { label: 'MAX 3D / 3D+ / 3D Pro', value: 'max_3d' },
+                  { label: 'MAX 4D', value: 'max_4d' },
+                  { label: 'LOTTO 5/35', value: 'lotto_535' },
+                  { label: 'LOTTO 5/70', value: 'lotto_570' },
+                  { label: 'BINGO 18', value: 'bingo18' },
+                  { label: 'ĐIỆN TOÁN 6x36', value: 'dientoan_636' },
+                  { label: 'BAO 6x36', value: 'bao_636' },
+                  { label: 'THẦN TÀI 4', value: 'than_tai_4' },
+                  { label: 'ĐIỆN TOÁN 1*2*3', value: 'dientoan_123' },
+                  { label: 'LÔ TÔ 2, 3, 5', value: 'loto_235' },
+                  { label: 'LÔ TÔ 2, 3, 4 CẶP', value: 'loto_cap' },
+                  { label: 'TRƯỢT LÔ TÔ (4-8-10)', value: 'truot_loto' },
+                  { label: 'BAO LÔ TÔ 2 SỐ', value: 'bao_loto_2' },
+                  { label: 'Xổ số Miền Bắc (MB / Lô đề MB)', value: 'MB' },
+                  { label: 'Xổ số Miền Trung (MT / Lô đề MT)', value: 'MT' },
+                  { label: 'Xổ số Miền Nam (MN / Lô đề MN)', value: 'MN' },
+                ]}
+              />
+            </Space>
 
-          <Space size="small">
-            <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Tỉnh/Đài:</span>
-            <Select
-              showSearch
-              allowClear
-              placeholder="Chọn Tỉnh/Đài..."
-              style={{ minWidth: 170 }}
-              value={provinceFilter === 'all' ? undefined : provinceFilter}
-              onChange={handleProvinceFilterChange}
-              options={[
-                { label: 'Tất cả Tỉnh/Đài', value: 'all' },
-                ...provinceOptions
-              ]}
-              filterOption={(input, option) =>
-                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-              }
-            />
-          </Space>
+            <Space size="small">
+              <span style={{ fontWeight: 600, fontSize: 13, color: '#1f1f1f' }}>Tỉnh/Đài:</span>
+              <Select
+                showSearch
+                allowClear
+                placeholder="Chọn Tỉnh/Đài..."
+                style={{ minWidth: 170 }}
+                value={provinceFilter === 'all' ? undefined : provinceFilter}
+                onChange={handleProvinceFilterChange}
+                options={[
+                  { label: 'Tất cả Tỉnh/Đài', value: 'all' },
+                  ...provinceOptions
+                ]}
+                filterOption={(input, option) =>
+                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                }
+              />
+            </Space>
 
-          {(resultFilter !== 'all' || provinceFilter !== 'all' || gameTypeFilter !== 'all' || minBet || minWin || searchText || dateRange || playTypeFilter || orderIdFilter || numberFilter || drawCodeFilter) && (
+            {(resultFilter !== 'all' || provinceFilter !== 'all' || gameTypeFilter !== 'all' || minBet || minWin || searchText || dateRange || playTypeFilter || orderIdFilter || numberFilter || drawCodeFilter) && (
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={handleResetFilters}
+                style={{ color: '#ff4d4f', borderColor: '#ff4d4f' }}
+              >
+                Xoá bộ lọc
+              </Button>
+            )}
+          </div>
+
+          {/* Hàng 1b: Tìm kiếm chi tiết (Loại cược, Mã vé cược, Dãy số, Kỳ quay) */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <Space size="small">
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Loại cược:</span>
+              <AutoComplete
+                style={{ width: 190 }}
+                value={playTypeFilter}
+                options={playTypeOptions}
+                placeholder="VD: Đề giải 8, Lô 4 số..."
+                filterOption={(inputValue, option) =>
+                  (option?.value ?? '').toString().toLowerCase().includes((inputValue || '').toLowerCase())
+                }
+                onChange={(val) => {
+                  const next = val || '';
+                  setPlayTypeFilter(next);
+                  if (!next) applyOrderFilters({ playType: '' });
+                }}
+                onSelect={(val) => {
+                  const next = val || '';
+                  setPlayTypeFilter(next);
+                  applyOrderFilters({ playType: next });
+                }}
+                onClear={() => {
+                  setPlayTypeFilter('');
+                  applyOrderFilters({ playType: '' });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    applyOrderFilters();
+                  }
+                }}
+                allowClear
+              />
+            </Space>
+
+            <Space size="small">
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Mã vé cược:</span>
+              <Input
+                placeholder="VD: a_0005249..."
+                style={{ width: 150 }}
+                value={orderIdFilter}
+                onChange={e => {
+                  const v = e.target.value || '';
+                  setOrderIdFilter(v);
+                  if (!v) applyOrderFilters({ orderId: '' });
+                }}
+                onPressEnter={() => applyOrderFilters()}
+                allowClear
+              />
+            </Space>
+
+            <Space size="small">
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Dãy số:</span>
+              <Input
+                placeholder="VD: 0005, 07..."
+                style={{ width: 145 }}
+                value={numberFilter}
+                onChange={e => {
+                  const v = e.target.value || '';
+                  setNumberFilter(v);
+                  if (!v) applyOrderFilters({ number: '' });
+                }}
+                onPressEnter={() => applyOrderFilters()}
+                allowClear
+              />
+            </Space>
+
+            <Space size="small">
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Kỳ quay:</span>
+              <Input
+                placeholder="VD: #1663..."
+                style={{ width: 130 }}
+                value={drawCodeFilter}
+                onChange={e => {
+                  const v = e.target.value || '';
+                  setDrawCodeFilter(v);
+                  if (!v) applyOrderFilters({ drawCode: '' });
+                }}
+                onPressEnter={() => applyOrderFilters()}
+                allowClear
+              />
+            </Space>
+
             <Button
-              icon={<ReloadOutlined />}
-              onClick={handleResetFilters}
-              style={{ color: '#ff4d4f', borderColor: '#ff4d4f' }}
+              type="primary"
+              icon={<FilterOutlined />}
+              onClick={() => applyOrderFilters()}
             >
-              Xoá bộ lọc
-            </Button>
-          )}
-        </div>
-
-        {/* Hàng 1b: Tìm kiếm chi tiết (Loại cược, Mã vé cược, Dãy số, Kỳ quay) */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <Space size="small">
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Loại cược:</span>
-            <AutoComplete
-              style={{ width: 190 }}
-              value={playTypeFilter}
-              options={playTypeOptions}
-              placeholder="VD: Đề giải 8, Lô 4 số..."
-              filterOption={(inputValue, option) =>
-                (option?.value ?? '').toString().toLowerCase().includes((inputValue || '').toLowerCase())
-              }
-              onChange={(val) => {
-                const next = val || '';
-                setPlayTypeFilter(next);
-                if (!next) applyOrderFilters({ playType: '' });
-              }}
-              onSelect={(val) => {
-                const next = val || '';
-                setPlayTypeFilter(next);
-                applyOrderFilters({ playType: next });
-              }}
-              onClear={() => {
-                setPlayTypeFilter('');
-                applyOrderFilters({ playType: '' });
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  applyOrderFilters();
-                }
-              }}
-              allowClear
-            />
-          </Space>
-
-          <Space size="small">
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Mã vé cược:</span>
-            <Input
-              placeholder="VD: a_0005249..."
-              style={{ width: 150 }}
-              value={orderIdFilter}
-              onChange={e => {
-                const v = e.target.value || '';
-                setOrderIdFilter(v);
-                if (!v) applyOrderFilters({ orderId: '' });
-              }}
-              onPressEnter={() => applyOrderFilters()}
-              allowClear
-            />
-          </Space>
-
-          <Space size="small">
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Dãy số:</span>
-            <Input
-              placeholder="VD: 0005, 07..."
-              style={{ width: 145 }}
-              value={numberFilter}
-              onChange={e => {
-                const v = e.target.value || '';
-                setNumberFilter(v);
-                if (!v) applyOrderFilters({ number: '' });
-              }}
-              onPressEnter={() => applyOrderFilters()}
-              allowClear
-            />
-          </Space>
-
-          <Space size="small">
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#1f1f1f' }}>Kỳ quay:</span>
-            <Input
-              placeholder="VD: #1663..."
-              style={{ width: 130 }}
-              value={drawCodeFilter}
-              onChange={e => {
-                const v = e.target.value || '';
-                setDrawCodeFilter(v);
-                if (!v) applyOrderFilters({ drawCode: '' });
-              }}
-              onPressEnter={() => applyOrderFilters()}
-              allowClear
-            />
-          </Space>
-
-          <Button
-            type="primary"
-            icon={<FilterOutlined />}
-            onClick={() => applyOrderFilters()}
-          >
-            Lọc chi tiết
-          </Button>
-        </div>
-
-        {/* Hàng 2: Thời gian & Tiện ích xuất dữ liệu, Check đối nghịch */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <Space size="small">
-            <span style={{ fontSize: 13, color: '#555' }}>Ngày đặt:</span>
-            <DatePicker.RangePicker
-              style={{ width: 260 }}
-              value={dateRange}
-              onChange={(dates) => {
-                setDateRange(dates as any);
-                setCurrentPage(1);
-                fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
-                fetchSummary(dates as any);
-                if (searchText.trim()) {
-                  fetchUserSummary(searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
-                }
-              }}
-              format="DD/MM/YYYY"
-              placeholder={['Từ ngày', 'Đến ngày']}
-              allowClear
-              presets={[
-                { label: 'Hôm nay', value: [dayjs().startOf('day'), dayjs().endOf('day')] },
-                { label: 'Hôm qua', value: [dayjs().subtract(1, 'day').startOf('day'), dayjs().subtract(1, 'day').endOf('day')] },
-                { label: '7 ngày qua', value: [dayjs().subtract(7, 'day').startOf('day'), dayjs().endOf('day')] },
-                { label: '30 ngày qua', value: [dayjs().subtract(30, 'day').startOf('day'), dayjs().endOf('day')] },
-                { label: 'Tháng này', value: [dayjs().startOf('month'), dayjs().endOf('month')] },
-              ]}
-            />
-          </Space>
-
-          <Button 
-            type="primary" 
-            icon={<DownloadOutlined />} 
-            style={{ backgroundColor: '#52c41a' }}
-            onClick={handleExportExcel}
-            loading={loading}
-          >
-            Xuất dữ liệu
-          </Button>
-
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Input 
-              placeholder="Nhập tên KH để check đối nghịch..." 
-              value={arbitrageUsername} 
-              onChange={e => setArbitrageUsername(e.target.value)} 
-              style={{ width: 230 }} 
-              allowClear
-            />
-            <Button 
-              type="primary" 
-              danger
-              icon={<WarningOutlined />} 
-              onClick={handleCheckArbitrage}
-            >
-              Check đối nghịch
+              Lọc chi tiết
             </Button>
           </div>
-        </div>
-      </div>
 
-      {searchedKeyword && (
-        <div style={{ marginBottom: 16 }}>
-          <Card 
-            bordered={false}
-            style={{ 
-              borderRadius: 8, 
-              background: '#f8fafc',
-              border: '1px solid #91caff',
-              boxShadow: '0 2px 8px rgba(24, 144, 255, 0.08)'
-            }}
-            bodyStyle={{ padding: '14px 18px' }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 14, fontWeight: 700, color: '#0958d9' }}>
-                  👤 Thống kê cược của khách:
-                </span>
-                <Tag color="blue" style={{ fontSize: 14, fontWeight: 700, padding: '2px 10px', borderRadius: 4 }}>
-                  {searchedKeyword}
-                </Tag>
-                {userSummaryData && (
-                  <span style={{ fontSize: 13, color: '#64748b' }}>
-                    (Thắng: <strong style={{ color: '#52c41a' }}>{userSummaryData.winCount}</strong> | Thua: <strong style={{ color: '#ff4d4f' }}>{userSummaryData.loseCount}</strong> | Chờ KQ: <strong style={{ color: '#fa8c16' }}>{userSummaryData.pendingCount}</strong>)
-                  </span>
-                )}
-              </div>
-              <Button 
-                type="link" 
-                size="small" 
-                danger 
-                onClick={() => {
-                  setSearchText('');
-                  setSearchedKeyword('');
-                  setUserSummaryData(null);
+          {/* Hàng 2: Thời gian & Tiện ích xuất dữ liệu, Check đối nghịch */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <Space size="small">
+              <span style={{ fontSize: 13, color: '#555' }}>Ngày đặt:</span>
+              <DatePicker.RangePicker
+                style={{ width: 260 }}
+                value={dateRange}
+                onChange={(dates) => {
+                  setDateRange(dates as any);
                   setCurrentPage(1);
-                  fetchOrders(1, pageSize, '', dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+                  fetchOrders(1, pageSize, searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
+                  fetchSummary(dates as any);
+                  if (searchText.trim()) {
+                    fetchUserSummary(searchText, dates as any, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
+                  }
                 }}
+                format="DD/MM/YYYY"
+                placeholder={['Từ ngày', 'Đến ngày']}
+                allowClear
+                presets={[
+                  { label: 'Hôm nay', value: [dayjs().startOf('day'), dayjs().endOf('day')] },
+                  { label: 'Hôm qua', value: [dayjs().subtract(1, 'day').startOf('day'), dayjs().subtract(1, 'day').endOf('day')] },
+                  { label: '7 ngày qua', value: [dayjs().subtract(7, 'day').startOf('day'), dayjs().endOf('day')] },
+                  { label: '30 ngày qua', value: [dayjs().subtract(30, 'day').startOf('day'), dayjs().endOf('day')] },
+                  { label: 'Tháng này', value: [dayjs().startOf('month'), dayjs().endOf('month')] },
+                ]}
+              />
+            </Space>
+
+            <Button
+              type="primary"
+              icon={<DownloadOutlined />}
+              style={{ backgroundColor: '#52c41a' }}
+              onClick={handleExportExcel}
+              loading={loading}
+            >
+              Xuất dữ liệu
+            </Button>
+
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Input
+                placeholder="Nhập tên KH để check đối nghịch..."
+                value={arbitrageUsername}
+                onChange={e => setArbitrageUsername(e.target.value)}
+                style={{ width: 230 }}
+                allowClear
+              />
+              <Button
+                type="primary"
+                danger
+                icon={<WarningOutlined />}
+                onClick={handleCheckArbitrage}
               >
-                Xóa tìm kiếm (Xem tất cả)
+                Check đối nghịch
               </Button>
             </div>
-
-            <Row gutter={16}>
-              <Col span={6}>
-                <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-                  <Statistic
-                    title={<span style={{ fontWeight: 600, color: '#475569' }}>Số vé bán ra</span>}
-                    value={userSummaryData ? userSummaryData.totalTickets : (loadingUserSummary ? '...' : 0)}
-                    valueStyle={{ color: '#1890ff', fontWeight: 700 }}
-                  />
-                </Card>
-              </Col>
-              <Col span={6}>
-                <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-                  <Statistic
-                    title={<span style={{ fontWeight: 600, color: '#475569' }}>Tổng cược</span>}
-                    value={userSummaryData ? userSummaryData.totalSales : 0}
-                    suffix="đ"
-                    valueStyle={{ color: '#3f8600', fontWeight: 700 }}
-                  />
-                </Card>
-              </Col>
-              <Col span={6}>
-                <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-                  <Statistic
-                    title={<span style={{ fontWeight: 600, color: '#475569' }}>Tổng thắng</span>}
-                    value={userSummaryData ? userSummaryData.totalPrize : 0}
-                    suffix="đ"
-                    valueStyle={{ color: '#cf1322', fontWeight: 700 }}
-                  />
-                </Card>
-              </Col>
-              <Col span={6}>
-                <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-                  <Statistic
-                    title={<span style={{ fontWeight: 600, color: '#475569' }}>Lợi nhuận</span>}
-                    value={userSummaryData ? userSummaryData.totalLoss : 0}
-                    suffix="đ"
-                    valueStyle={{ 
-                      color: (userSummaryData?.totalLoss ?? 0) >= 0 ? '#d48806' : '#cf1322', 
-                      fontWeight: 700 
-                    }}
-                  />
-                </Card>
-              </Col>
-            </Row>
-          </Card>
+          </div>
         </div>
-      )}
 
-      <Table 
-        scroll={{ x: 'max-content' }}
-        columns={columns}
-        dataSource={isServerPaginated ? orders : filteredOrders.slice((currentPage - 1) * pageSize, currentPage * pageSize)}
-        rowKey="_id"
-        loading={loading}
-        pagination={{
-          current: currentPage,
-          pageSize: pageSize,
-          total: isServerPaginated ? totalOrders : filteredOrders.length,
-          showSizeChanger: true,
-          pageSizeOptions: ['10', '20', '50', '100'],
-          onChange: (page, size) => {
-            setCurrentPage(page);
-            setPageSize(size);
-            if (isServerPaginated) {
-              fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
-            }
-          },
-          showTotal: (totalCount, range) => (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500 }}>
-              <span>Tổng số vé: <strong style={{ color: '#1677ff', fontSize: 14 }}>{totalCount}</strong></span>
-              <span style={{ color: '#888' }}>(Hiển thị {range[0]}-{range[1]})</span>
-            </div>
-          ),
-        }}
-      />
+        {searchedKeyword && (
+          <div style={{ marginBottom: 16 }}>
+            <Card
+              bordered={false}
+              style={{
+                borderRadius: 8,
+                background: '#f8fafc',
+                border: '1px solid #91caff',
+                boxShadow: '0 2px 8px rgba(24, 144, 255, 0.08)'
+              }}
+              bodyStyle={{ padding: '14px 18px' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: '#0958d9' }}>
+                    👤 Thống kê cược của khách:
+                  </span>
+                  <Tag color="blue" style={{ fontSize: 14, fontWeight: 700, padding: '2px 10px', borderRadius: 4 }}>
+                    {searchedKeyword}
+                  </Tag>
+                  {userSummaryData && (
+                    <span style={{ fontSize: 13, color: '#64748b' }}>
+                      (Thắng: <strong style={{ color: '#52c41a' }}>{userSummaryData.winCount}</strong> | Thua: <strong style={{ color: '#ff4d4f' }}>{userSummaryData.loseCount}</strong> | Chờ KQ: <strong style={{ color: '#fa8c16' }}>{userSummaryData.pendingCount}</strong>)
+                    </span>
+                  )}
+                </div>
+                <Button
+                  type="link"
+                  size="small"
+                  danger
+                  onClick={() => {
+                    setSearchText('');
+                    setSearchedKeyword('');
+                    setUserSummaryData(null);
+                    setCurrentPage(1);
+                    fetchOrders(1, pageSize, '', dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter);
+                  }}
+                >
+                  Xóa tìm kiếm (Xem tất cả)
+                </Button>
+              </div>
+
+              <Row gutter={16}>
+                <Col span={6}>
+                  <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                    <Statistic
+                      title={<span style={{ fontWeight: 600, color: '#475569' }}>Số vé bán ra</span>}
+                      value={userSummaryData ? userSummaryData.totalTickets : (loadingUserSummary ? '...' : 0)}
+                      valueStyle={{ color: '#1890ff', fontWeight: 700 }}
+                    />
+                  </Card>
+                </Col>
+                <Col span={6}>
+                  <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                    <Statistic
+                      title={<span style={{ fontWeight: 600, color: '#475569' }}>Tổng cược</span>}
+                      value={userSummaryData ? userSummaryData.totalSales : 0}
+                      suffix="đ"
+                      valueStyle={{ color: '#3f8600', fontWeight: 700 }}
+                    />
+                  </Card>
+                </Col>
+                <Col span={6}>
+                  <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                    <Statistic
+                      title={<span style={{ fontWeight: 600, color: '#475569' }}>Tổng thắng</span>}
+                      value={userSummaryData ? userSummaryData.totalPrize : 0}
+                      suffix="đ"
+                      valueStyle={{ color: '#cf1322', fontWeight: 700 }}
+                    />
+                  </Card>
+                </Col>
+                <Col span={6}>
+                  <Card bordered={false} style={{ background: '#fff', borderRadius: 6, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                    <Statistic
+                      title={<span style={{ fontWeight: 600, color: '#475569' }}>Lợi nhuận</span>}
+                      value={userSummaryData ? userSummaryData.totalLoss : 0}
+                      suffix="đ"
+                      valueStyle={{
+                        color: (userSummaryData?.totalLoss ?? 0) >= 0 ? '#d48806' : '#cf1322',
+                        fontWeight: 700
+                      }}
+                    />
+                  </Card>
+                </Col>
+              </Row>
+            </Card>
+          </div>
+        )}
+
+        <Table
+          scroll={{ x: 'max-content' }}
+          columns={columns}
+          dataSource={isServerPaginated ? orders : filteredOrders.slice((currentPage - 1) * pageSize, currentPage * pageSize)}
+          rowKey="_id"
+          loading={loading}
+          pagination={{
+            current: currentPage,
+            pageSize: pageSize,
+            total: isServerPaginated ? totalOrders : filteredOrders.length,
+            showSizeChanger: true,
+            pageSizeOptions: ['10', '20', '50', '100'],
+            onChange: (page, size) => {
+              setCurrentPage(page);
+              setPageSize(size);
+              if (isServerPaginated) {
+                fetchOrders(page, size, searchText, dateRange, resultFilter, provinceFilter, minBet, minWin, playTypeFilter, orderIdFilter, numberFilter, drawCodeFilter, gameTypeFilter);
+              }
+            },
+            showTotal: (totalCount, range) => (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500 }}>
+                <span>Tổng số vé: <strong style={{ color: '#1677ff', fontSize: 14 }}>{totalCount}</strong></span>
+                <span style={{ color: '#888' }}>(Hiển thị {range[0]}-{range[1]})</span>
+              </div>
+            ),
+          }}
+        />
       </div>
 
       <Modal
@@ -2863,8 +2954,8 @@ export default function OrderManagement() {
                         <div>
                           <strong>Dãy số:</strong>{' '}
                           <span style={{ color: 'blue', wordBreak: 'break-all' }}>
-                            {o.items && o.items.length > 0 
-                              ? o.items.map((it: any) => it.numbers.join(', ')).join(' | ') 
+                            {o.items && o.items.length > 0
+                              ? o.items.map((it: any) => it.numbers.join(', ')).join(' | ')
                               : o.numbers ? o.numbers.join(', ') : 'N/A'}
                           </span>
                         </div>
@@ -2906,7 +2997,7 @@ export default function OrderManagement() {
               return null;
             })()}
             <p><strong>Loại cược:</strong> <Tag color="geekblue">{selectedTicketOrder.playType || 'Vé cơ bản'}</Tag></p>
-            <p><strong>Số tiền cược:</strong> <strong style={{color: 'red'}}>{selectedTicketOrder.totalCost?.toLocaleString('vi-VN')} đ</strong></p>
+            <p><strong>Số tiền cược:</strong> <strong style={{ color: 'red' }}>{selectedTicketOrder.totalCost?.toLocaleString('vi-VN')} đ</strong></p>
             {selectedTicketOrder.adminNote && (
               <div style={{ margin: '8px 0', padding: '8px 12px', background: '#fffbe6', border: '1px solid #ffe58f', borderRadius: 6 }}>
                 <strong>Ghi chú / Lý do điều chỉnh:</strong> <span style={{ color: '#d48806', fontWeight: 600 }}>{selectedTicketOrder.adminNote}</span>
