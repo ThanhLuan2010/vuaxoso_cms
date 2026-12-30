@@ -845,15 +845,34 @@ const checkItemIsWinningCMS = (item: any, order: any, wNumbers: string[]): boole
   // --- LOTTO 5/35 & 5/70 ---
   if (gType === 'lotto_535' || gType === 'lotto_570') {
     const main5Set = new Set(wNumbers.slice(0, 5).map(n => String(n).trim().padStart(2, '0')));
-    const matchCount = flatNums.filter(n => main5Set.has(n.padStart(2, '0'))).length;
+    const uniqueMain = Array.from(new Set(flatNums.map(n => n.padStart(2, '0'))));
+    const matchCount = uniqueMain.filter(n => main5Set.has(n)).length;
     const winSp = getOrderWinningSpecialNumber(order, wNumbers);
     const itemSp: string[] = Array.isArray(item?.specialNumbers)
-      ? item.specialNumbers.map((s: any) => String(s).trim()).filter(Boolean)
+      ? Array.from(new Set(item.specialNumbers.map((s: any) => String(s).trim().padStart(2, '0')).filter(Boolean)))
       : [];
     const hasSp = itemSp.some(s => isSpecialNumberMatchCMS(s, winSp));
     if (gType === 'lotto_570') {
       return matchCount >= 1 || hasSp;
     }
+    const mainLen = uniqueMain.length;
+    if (mainLen === 5 && itemSp.length >= 2) {
+      // Bao số ĐB: chỉ trúng 5+1, 5+0, 4+1, 4+0, 1-3+1, 0+1
+      return matchCount >= 4 || hasSp;
+    }
+    if (mainLen === 4) {
+      // Bao 4: chỉ trúng 4+1 ĐB hoặc 1-3+1 ĐB
+      return hasSp && matchCount >= 1;
+    }
+    if (mainLen === 6 || mainLen === 7) {
+      // Bao 6, Bao 7: chỉ trúng 5+1 ĐB, 5+0 ĐB, 4+1 ĐB, 1-3+1 ĐB
+      return matchCount === 5 || (hasSp && matchCount >= 1);
+    }
+    if (mainLen >= 8) {
+      // Bao 8 -> Bao 15: trúng 5+1, 5+0, 4+1, 1-3+1, 0+1 ĐB
+      return matchCount === 5 || hasSp;
+    }
+    // Cơ bản (5 chính + 1 ĐB)
     return matchCount >= 3 || hasSp;
   }
 
